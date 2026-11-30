@@ -123,6 +123,7 @@ jobs:
             "ndk;27.0.12077973"
           NDK_DIR=$(ls -d "$ANDROID_SDK/ndk/"* | sort -V | tail -n 1)
           echo "ANDROID_NDK_HOME=$NDK_DIR" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_ROOT=$NDK_DIR" >> "$GITHUB_ENV"
           echo "$ANDROID_SDK/platform-tools" >> "$GITHUB_PATH"
           echo "Using NDK at: $NDK_DIR"
 
@@ -157,7 +158,7 @@ jobs:
           mkdir -p app/android/app/src/main/jniLibs
           cargo ndk \
             -t arm64-v8a \
-            -p 21 \
+            --platform 21 \
             -o app/android/app/src/main/jniLibs \
             build -p beam_core --release
           ls -lh app/android/app/src/main/jniLibs/arm64-v8a/libbeam_core.so
