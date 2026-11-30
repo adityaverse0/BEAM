@@ -60,7 +60,7 @@ jobs:
           echo "Using Flutter version from .fvmrc: $FLUTTER_VERSION"
 
       - name: Setup Flutter SDK
-        uses: flutter-actions/setup-flutter@v4
+        uses: flutter-actions/setup-flutter@v5
         with:
           version: ${{ steps.fvm.outputs.version }}
           channel: "stable"
@@ -124,7 +124,7 @@ jobs:
           echo "Using NDK at: $NDK_DIR"
 
       - name: Setup Flutter SDK
-        uses: flutter-actions/setup-flutter@v4
+        uses: flutter-actions/setup-flutter@v5
         with:
           version: ${{ steps.fvm.outputs.version }}
           channel: "stable"
