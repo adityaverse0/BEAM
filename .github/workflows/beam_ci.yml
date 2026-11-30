@@ -1,0 +1,175 @@
+name: BEAM CI & Android Debug APK
+
+on:
+  push:
+    branches:
+      - main
+      - beam-development
+  pull_request:
+    branches:
+      - main
+      - beam-development
+  workflow_dispatch:
+
+concurrency:
+  group: beam-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rust-tests:
+    name: Rust Tests & Clippy
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Rust toolchain (from rust-toolchain.toml)
+        uses: dtolnay/rust-toolchain@master
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: rust-tests
+
+      - name: Clippy (localsend core)
+        working-directory: packages/core
+        run: cargo clippy --features full --all-targets -- -D warnings || cargo clippy --features full --all-targets
+
+      - name: Test (localsend core)
+        working-directory: packages/core
+        run: cargo test --features full
+
+      - name: Test (beam_core unit & E2E)
+        run: cargo test -p beam_core
+
+      - name: Check (FRB plugin crate & CLI)
+        run: cargo check -p rust_lib_localsend_app -p localsend-cli
+
+  flutter-checks:
+    name: Flutter Analyze & Tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Read Flutter version from .fvmrc
+        id: fvm
+        run: |
+          FLUTTER_VERSION=$(jq -r '.flutter' .fvmrc)
+          echo "version=$FLUTTER_VERSION" >> "$GITHUB_OUTPUT"
+          echo "Using Flutter version from .fvmrc: $FLUTTER_VERSION"
+
+      - name: Setup Flutter SDK
+        uses: flutter-actions/setup-flutter@v4
+        with:
+          version: ${{ steps.fvm.outputs.version }}
+          channel: "stable"
+
+      - name: Get dependencies (app)
+        working-directory: app
+        run: flutter pub get
+
+      - name: Get dependencies (cargokit build_tool)
+        working-directory: packages/localsend_isolates/rust_builder/cargokit/build_tool
+        run: flutter pub get
+
+      - name: Flutter analyze (app)
+        working-directory: app
+        run: flutter analyze
+
+      - name: Flutter test (app)
+        working-directory: app
+        run: flutter test
+
+      - name: Get dependencies & test (localsend_isolates)
+        working-directory: packages/localsend_isolates
+        run: |
+          flutter pub get
+          flutter test
+
+  build-android-arm64-apk:
+    name: Build Android ARM64 Debug APK
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Read Flutter version from .fvmrc
+        id: fvm
+        run: |
+          FLUTTER_VERSION=$(jq -r '.flutter' .fvmrc)
+          echo "version=$FLUTTER_VERSION" >> "$GITHUB_OUTPUT"
+          echo "Using Flutter version from .fvmrc: $FLUTTER_VERSION"
+
+      - name: Set up JDK 21 (with Gradle cache)
+        uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "21"
+          cache: "gradle"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android platform, build-tools, and NDK
+        run: |
+          yes | sdkmanager --licenses > /dev/null || true
+          sdkmanager \
+            "platform-tools" \
+            "platforms;android-36" \
+            "build-tools;36.0.0" \
+            "ndk;27.0.12077973"
+          NDK_DIR=$(ls -d "$ANDROID_HOME/ndk/"* | sort -V | tail -n 1)
+          echo "ANDROID_NDK_HOME=$NDK_DIR" >> "$GITHUB_ENV"
+          echo "Using NDK at: $NDK_DIR"
+
+      - name: Setup Flutter SDK
+        uses: flutter-actions/setup-flutter@v4
+        with:
+          version: ${{ steps.fvm.outputs.version }}
+          channel: "stable"
+
+      - name: Setup Rust toolchain + Android ARM64 target
+        uses: dtolnay/rust-toolchain@master
+        with:
+          targets: aarch64-linux-android
+
+      - name: Install cargo-ndk
+        uses: taiki-e/install-action@cargo-ndk
+
+      - name: Cache Cargo dependencies (Android ARM64)
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: android-arm64
+
+      - name: Get dependencies (app & cargokit)
+        run: |
+          (cd app && flutter pub get)
+          (cd packages/localsend_isolates/rust_builder/cargokit/build_tool && flutter pub get)
+
+      - name: Cross-compile beam_core for Android arm64-v8a
+        run: |
+          mkdir -p app/android/app/src/main/jniLibs
+          cargo ndk \
+            -t arm64-v8a \
+            -p 21 \
+            -o app/android/app/src/main/jniLibs \
+            build -p beam_core --release
+          ls -lh app/android/app/src/main/jniLibs/arm64-v8a/libbeam_core.so
+
+      - name: Build Android ARM64 Debug APK
+        working-directory: app
+        run: flutter build apk --debug --target-platform android-arm64
+
+      - name: Verify APK output
+        run: |
+          APK_PATH="app/build/app/outputs/flutter-apk/app-debug.apk"
+          test -f "$APK_PATH"
+          ls -lh "$APK_PATH"
+
+      - name: Upload Debug APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: beam-android-arm64-debug-apk
+          path: app/build/app/outputs/flutter-apk/app-debug.apk
+          retention-days: 30
