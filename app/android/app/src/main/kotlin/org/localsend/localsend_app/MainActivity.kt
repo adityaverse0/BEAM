@@ -1,5 +1,6 @@
 package org.localsend.localsend_app
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.ContentResolver
@@ -10,7 +11,9 @@ import android.database.Cursor
 import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.os.Environment
+import android.os.PowerManager
 import android.provider.DocumentsContract
 import android.provider.Settings
 import android.webkit.MimeTypeMap
@@ -18,18 +21,26 @@ import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
+import org.localsend.localsend_app.beam.BeamBootReceiver
+import org.localsend.localsend_app.beam.BeamNativeBridge
+import org.localsend.localsend_app.beam.BeamShareHandler
+import org.localsend.localsend_app.beam.BeamTvOverlayBubble
+import org.localsend.localsend_app.beam.BeamTvReceiverService
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
+import java.util.concurrent.Executors
 
 
 private const val CHANNEL = "org.localsend.localsend_app/localsend"
+private const val BEAM_CHANNEL = "org.localsend.localsend_app/beam"
 private const val REQUEST_CODE_PICK_DIRECTORY = 1
 private const val REQUEST_CODE_PICK_DIRECTORY_PATH = 2
 private const val REQUEST_CODE_PICK_FILE = 3
 private const val REQUEST_CODE_LOCAL_NETWORK = 4
+private const val REQUEST_CODE_POST_NOTIFICATIONS = 5
 
 // Not available as a constant in compileSdk 36.
 private const val PERMISSION_ACCESS_LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK"
@@ -38,6 +49,13 @@ private const val API_LEVEL_ANDROID_17 = 37
 class MainActivity : FlutterActivity() {
     private var pendingResult: MethodChannel.Result? = null
     private var pendingPermissionResult: MethodChannel.Result? = null
+    private var pendingNotificationPermissionResult: MethodChannel.Result? = null
+
+    private val beamShareHandler = BeamShareHandler()
+    private val beamPairExecutor = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "beam-pair").apply { isDaemon = true }
+    }
+    private lateinit var beamChannel: MethodChannel
 
     /// share_handler drops share intents arriving via onNewIntent while the Dart side
     /// is not subscribed to its media stream yet, which happens when this singleTask
@@ -47,12 +65,32 @@ class MainActivity : FlutterActivity() {
     private val pendingShareIntents = mutableListOf<Intent>()
     private var shareIntentReady = false
 
+    override fun onCreate(savedInstanceState: Bundle?) {
+        BeamTvReceiverService.bubblePresenterFactory = { ctx -> BeamTvOverlayBubble(ctx) }
+        beamShareHandler.captureInitialIntent(this, intent)
+        super.onCreate(savedInstanceState)
+        handleBootReceiverLaunchIntent(intent)
+    }
+
     override fun onNewIntent(intent: Intent) {
+        handleBootReceiverLaunchIntent(intent)
+        if (beamShareHandler.isShareIntent(intent)) {
+            val payload = beamShareHandler.onNewIntent(this, intent)
+            if (payload != null && ::beamChannel.isInitialized) {
+                beamChannel.invokeMethod("onSharePayload", payload.toMap())
+            }
+        }
         if (!shareIntentReady && (intent.action == Intent.ACTION_SEND || intent.action == Intent.ACTION_SEND_MULTIPLE)) {
             pendingShareIntents.add(intent)
             return
         }
         super.onNewIntent(intent)
+    }
+
+    private fun handleBootReceiverLaunchIntent(intent: Intent?) {
+        if (intent?.getBooleanExtra(BeamBootReceiver.EXTRA_START_BEAM_RECEIVER, false) == true) {
+            BeamTvReceiverService.start(this)
+        }
     }
 
     private fun onShareIntentReady() {
@@ -109,8 +147,13 @@ class MainActivity : FlutterActivity() {
                 "scanFile" -> handleScanFile(call, result)
 
                 "openContentUri" -> {
-                    openUri(context, call.argument<String>("uri")!!)
-                    result.success(null)
+                    val uri = call.argument<String>("uri")
+                    if (uri.isNullOrBlank()) {
+                        result.error("INVALID_ARGUMENT", "Missing content URI", null)
+                    } else {
+                        openUri(context, uri)
+                        result.success(null)
+                    }
                 }
 
                 "openGallery" -> {
@@ -143,6 +186,200 @@ class MainActivity : FlutterActivity() {
                 else -> result.notImplemented()
             }
         }
+
+        beamChannel = MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            BEAM_CHANNEL
+        )
+        beamChannel.setMethodCallHandler { call, result ->
+            handleBeamMethodCall(call, result)
+        }
+    }
+
+    private fun handleBeamMethodCall(call: MethodCall, result: MethodChannel.Result) {
+        when (call.method) {
+            "getInitialSharePayload" -> result.success(beamShareHandler.getInitialSharePayload())
+
+            "sharePayloadReady" -> {
+                beamShareHandler.markReady()
+                result.success(beamShareHandler.consumePendingPayloads())
+            }
+
+            "syncDirectShareShortcuts" -> {
+                val targets = call.argument<List<Map<String, Any?>>>("targets") ?: emptyList()
+                beamShareHandler.syncDirectShareShortcuts(this, targets)
+                result.success(null)
+            }
+
+            "isTvDevice" -> {
+                result.success(packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK))
+            }
+
+            "startTvReceiverService" -> {
+                val alias = call.argument<String>("alias")
+                val port = call.argument<Int>("port")
+                result.success(BeamTvReceiverService.start(this, alias = alias, port = port))
+            }
+
+            "stopTvReceiverService" -> {
+                BeamTvReceiverService.stop(this)
+                result.success(null)
+            }
+
+            "getTvServiceStatus" -> {
+                result.success(
+                    mapOf(
+                        "running" to BeamTvReceiverService.isRunning(),
+                        "alias" to Build.MODEL,
+                        "port" to 53317,
+                    )
+                )
+            }
+
+            "enableTvPairing" -> {
+                val ttlSeconds = call.argument<Int>("ttlSeconds") ?: 300
+                if (!BeamTvReceiverService.isRunning()) {
+                    BeamTvReceiverService.start(this)
+                }
+                result.success(BeamTvReceiverService.enablePairing(ttlSeconds))
+            }
+
+            "disableTvPairing" -> {
+                BeamTvReceiverService.disablePairing()
+                result.success(null)
+            }
+
+            "getPairedPeers" -> {
+                result.success(BeamTvReceiverService.getPairedPeersJson())
+            }
+
+            "revokePairedPeer" -> {
+                val fingerprint = call.argument<String>("fingerprint")
+                if (fingerprint.isNullOrBlank()) {
+                    result.success(false)
+                } else {
+                    result.success(BeamTvReceiverService.revokePeer(fingerprint))
+                }
+            }
+
+            "getTvPermissions" -> {
+                result.success(
+                    mapOf(
+                        "notifications" to hasNotificationPermission(),
+                        "batteryOptimization" to isIgnoringBatteryOptimizations(),
+                        "overlay" to canDrawOverlays(),
+                    )
+                )
+            }
+
+            "requestNotificationPermission" -> {
+                if (hasNotificationPermission() || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+                    result.success(true)
+                } else {
+                    pendingNotificationPermissionResult = result
+                    requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQUEST_CODE_POST_NOTIFICATIONS)
+                }
+            }
+
+            "requestBatteryOptimizationExemption" -> {
+                if (isIgnoringBatteryOptimizations()) {
+                    result.success(true)
+                } else {
+                    openBatteryOptimizationSettings()
+                    result.success(false)
+                }
+            }
+
+            "requestOverlayPermission" -> {
+                if (canDrawOverlays()) {
+                    result.success(true)
+                } else {
+                    openOverlayPermissionSettings()
+                    result.success(false)
+                }
+            }
+
+            "pairWithTv" -> {
+                val privateKey = call.argument<String>("privateKey")
+                val certificate = call.argument<String>("certificate")
+                val ip = call.argument<String>("ip")
+                val port = call.argument<Int>("port") ?: 53317
+                val code = call.argument<String>("code")
+                val expectedFingerprint = call.argument<String>("expectedFingerprint")
+                val alias = call.argument<String>("alias") ?: Build.MODEL
+                if (privateKey.isNullOrBlank() || certificate.isNullOrBlank() || ip.isNullOrBlank() || code.isNullOrBlank()) {
+                    result.error("INVALID_ARGUMENT", "Missing pairing parameters", null)
+                    return
+                }
+                beamPairExecutor.execute {
+                    val json = runCatching {
+                        BeamNativeBridge.nativePairWithTv(
+                            privateKeyPem = privateKey,
+                            certificatePem = certificate,
+                            ip = ip,
+                            port = port,
+                            code = code,
+                            expectedFingerprint = expectedFingerprint,
+                            alias = alias,
+                        )
+                    }.getOrElse { err ->
+                        "{\"ok\":false,\"error\":\"${err.message?.replace("\"", "'") ?: "JNI error"}\"}"
+                    }
+                    runOnUiThread { result.success(json) }
+                }
+            }
+
+            else -> result.notImplemented()
+        }
+    }
+
+    private fun hasNotificationPermission(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            return true
+        }
+        return checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+    }
+
+    private fun isIgnoringBatteryOptimizations(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) {
+            return true
+        }
+        val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return false
+        return pm.isIgnoringBatteryOptimizations(packageName)
+    }
+
+    private fun canDrawOverlays(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) {
+            return true
+        }
+        return Settings.canDrawOverlays(this)
+    }
+
+    @SuppressLint("BatteryLife")
+    private fun openBatteryOptimizationSettings() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return
+        val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+            data = Uri.parse("package:$packageName")
+        }
+        runCatching { startActivity(intent) }.onFailure {
+            runCatching { startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
+        }
+    }
+
+    private fun openOverlayPermissionSettings() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return
+        val intent = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION).apply {
+            data = Uri.parse("package:$packageName")
+        }
+        runCatching { startActivity(intent) }.onFailure {
+            runCatching {
+                startActivity(
+                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                        data = Uri.parse("package:$packageName")
+                    }
+                )
+            }
+        }
     }
 
     /// Android 17+ gates local network access behind a runtime permission; older versions grant it implicitly.
@@ -155,9 +392,16 @@ class MainActivity : FlutterActivity() {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == REQUEST_CODE_LOCAL_NETWORK) {
-            pendingPermissionResult?.success(grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED)
-            pendingPermissionResult = null
+        when (requestCode) {
+            REQUEST_CODE_LOCAL_NETWORK -> {
+                pendingPermissionResult?.success(grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED)
+                pendingPermissionResult = null
+            }
+
+            REQUEST_CODE_POST_NOTIFICATIONS -> {
+                pendingNotificationPermissionResult?.success(grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED)
+                pendingNotificationPermissionResult = null
+            }
         }
     }
 
@@ -461,8 +705,13 @@ class MainActivity : FlutterActivity() {
 
     @SuppressLint("WrongConstant")
     private fun handleCreateDirectory(call: MethodCall, result: MethodChannel.Result) {
-        val documentUri = Uri.parse(call.argument<String>("documentUri")!!)
-        val directoryName = call.argument<String>("directoryName")!!
+        val documentUriArg = call.argument<String>("documentUri")
+        val directoryName = call.argument<String>("directoryName")
+        if (documentUriArg.isNullOrBlank() || directoryName.isNullOrBlank()) {
+            result.error("INVALID_ARGUMENT", "Missing documentUri or directoryName", null)
+            return
+        }
+        val documentUri = Uri.parse(documentUriArg)
 
         if (folderExists(documentUri, directoryName)) {
             result.success(null)

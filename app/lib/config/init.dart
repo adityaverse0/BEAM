@@ -5,6 +5,9 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_displaymode/flutter_displaymode.dart';
+import 'package:localsend_app/beam/beam_share_bridge.dart';
+import 'package:localsend_app/beam/beam_share_sheet_page.dart';
+import 'package:localsend_app/beam/beam_tv_setup_page.dart';
 import 'package:localsend_app/config/refena.dart';
 import 'package:localsend_app/config/theme.dart';
 import 'package:localsend_app/gen/assets.gen.dart';
@@ -15,6 +18,7 @@ import 'package:localsend_app/pages/whats_new_page.dart';
 import 'package:localsend_app/provider/animation_provider.dart';
 import 'package:localsend_app/provider/app_arguments_provider.dart';
 import 'package:localsend_app/provider/device_info_provider.dart';
+import 'package:localsend_app/provider/favorites_provider.dart';
 import 'package:localsend_app/provider/network/nearby_devices_provider.dart';
 import 'package:localsend_app/provider/network/server/server_provider.dart';
 import 'package:localsend_app/provider/network/webrtc/signaling_provider.dart';
@@ -230,11 +234,21 @@ Future<void> postInit(BuildContext context, Ref ref, bool appStart) async {
     }
   }
 
-  try {
-    await ref.notifier(serverProvider).startServerFromSettings();
-  } catch (e) {
-    if (context.mounted) {
-      context.showSnackBar(e.toString());
+  final isAndroidTv = checkPlatform([TargetPlatform.android]) && ref.read(tvProvider);
+  var tvServiceStarted = false;
+  if (isAndroidTv) {
+    // Headless Kotlin BeamTvReceiverService owns the port/receiver on Android TV
+    // so transfers keep running with zero FlutterEngine overhead in background.
+    tvServiceStarted = await const BeamTvChannelBridge().setReceiverRunning(true);
+  }
+
+  if (!tvServiceStarted) {
+    try {
+      await ref.notifier(serverProvider).startServerFromSettings();
+    } catch (e) {
+      if (context.mounted) {
+        context.showSnackBar(e.toString());
+      }
     }
   }
 
@@ -281,7 +295,24 @@ Future<void> postInit(BuildContext context, Ref ref, bool appStart) async {
 
   bool hasInitialShare = false;
 
-  if (checkPlatformCanReceiveShareIntent()) {
+  if (checkPlatform([TargetPlatform.android])) {
+    unawaited(BeamShareBridge.instance.syncDirectShareShortcuts(ref.read(favoritesProvider)));
+
+    if (appStart) {
+      final initialBeamPayload = await BeamShareBridge.instance.getInitialSharePayload();
+      if (initialBeamPayload != null && !initialBeamPayload.isEmpty) {
+        hasInitialShare = true;
+        // ignore: unawaited_futures
+        ref.global.dispatchAsync(_HandleBeamShareIntentAction(payload: initialBeamPayload));
+      }
+    }
+
+    await BeamShareBridge.instance.sharePayloadReady(
+      onPayload: (payload) async {
+        await ref.global.dispatchAsync(_HandleBeamShareIntentAction(payload: payload));
+      },
+    );
+  } else if (checkPlatformCanReceiveShareIntent()) {
     final shareHandler = ShareHandlerPlatform.instance;
 
     if (appStart) {
@@ -305,12 +336,6 @@ Future<void> postInit(BuildContext context, Ref ref, bool appStart) async {
         ),
       );
     });
-
-    if (checkPlatform([TargetPlatform.android])) {
-      // Both messages above travel through the same messenger in order, so the stream is
-      // guaranteed to be attached natively before MainActivity replays held-back intents.
-      await flushPendingShareIntentsAndroid();
-    }
   }
 
   if (appStart && !hasInitialShare && (checkPlatformWithGallery() || checkPlatformCanReceiveShareIntent())) {
@@ -348,6 +373,29 @@ Future<void> postInit(BuildContext context, Ref ref, bool appStart) async {
     ref.redux(purchaseProvider).dispatchAsync(InitPurchaseStream());
   }
   // [FOSS_REMOVE_END]
+}
+
+class _HandleBeamShareIntentAction extends AsyncGlobalAction {
+  final BeamSharePayload payload;
+
+  _HandleBeamShareIntentAction({
+    required this.payload,
+  });
+
+  @override
+  Future<void> reduce() async {
+    final favorites = ref.read(favoritesProvider);
+    final matchedTarget = payload.matchTargetDevice(favorites);
+    await ref.global.dispatchAsync(
+      NavigateAction.push(
+        BeamShareSheetPage(
+          payload: payload,
+          initialTarget: matchedTarget,
+          autoStart: true,
+        ),
+      ),
+    );
+  }
 }
 
 class _HandleShareIntentAction extends AsyncGlobalAction {

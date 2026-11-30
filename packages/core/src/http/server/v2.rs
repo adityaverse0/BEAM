@@ -1,28 +1,160 @@
 use crate::http::dto_v2::{
-    InfoResponseDtoV2, PrepareUploadRequestDtoV2, PrepareUploadResponseDtoV2, RegisterDtoV2,
-    RegisterResponseDtoV2,
+    InfoResponseDtoV2, PairRequestDtoV1, PairResponseDtoV1, PrepareUploadRequestDtoV2,
+    PrepareUploadResponseDtoV2, RegisterDtoV2, RegisterResponseDtoV2,
 };
+use crate::http::server::common::client_cert_verifier::PeerTrustAllowlist;
 use crate::http::server::common::collect_to_json::CollectToJson;
 use crate::http::server::common::error::AppError;
-use crate::http::server::common::pin::check_pin;
+use crate::http::server::common::pin::{constant_time_eq, PinGuard};
 use crate::http::server::common::query::parse_query;
 use crate::http::server::common::response::{empty_body, BoxedBody, JsonResponse};
 use crate::http::server::common::save::{FileTimestamps, FileUploadTarget, SaveResult};
 use crate::http::server::common::session::{
-    FileStatusV2, PendingSessionV2, SessionFileV2, SessionStateV2, UploadSessionV2,
+    FileStatusV2, PendingSessionV2, ResumablePartStore, ResumeKey, SessionFileV2, SessionStateV2,
+    UploadSessionV2,
 };
-use crate::http::server::PeerIp;
-use crate::http::server::{common, AppState, RequestClientInfo, V2State};
+use crate::http::server::{common, AppState, BeamPairEvent, PeerIp, PeerTrustPolicy, RequestClientInfo, V2State};
 use crate::model::discovery::PROTOCOL_VERSION_V2;
 use crate::model::transfer::FileDto;
 use crate::util::filename;
 use hyper::body::Incoming;
 use hyper::{Request, Response, StatusCode};
 use std::collections::{HashMap, HashSet};
+use std::net::IpAddr;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
-use tokio::sync::oneshot;
+use std::time::{Duration, Instant};
+use tokio::sync::{oneshot, Mutex};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
+
+const MAX_PAIR_ATTEMPTS: u32 = 5;
+
+#[derive(Debug)]
+struct ActivePairing {
+    code: String,
+    expires_at: Instant,
+    remaining_attempts: u32,
+}
+
+/// Time-limited, single-use pairing window controlling `POST /api/beam/v1/pair`.
+#[derive(Debug)]
+pub struct PairingWindow {
+    allowlist: PeerTrustAllowlist,
+    state: Mutex<Option<ActivePairing>>,
+    pin_guard: PinGuard,
+    generation: AtomicU64,
+}
+
+impl PairingWindow {
+    /// Creates a closed pairing window backed by `allowlist`.
+    pub fn new(allowlist: PeerTrustAllowlist) -> Arc<Self> {
+        Arc::new(Self {
+            allowlist,
+            state: Mutex::new(None),
+            pin_guard: PinGuard::new(MAX_PAIR_ATTEMPTS, 15, Duration::from_secs(300)),
+            generation: AtomicU64::new(0),
+        })
+    }
+
+    /// Opens the pairing window for `ttl` using the one-time `code`.
+    pub async fn open(self: &Arc<Self>, code: String, ttl: Duration) {
+        let gen_id = self.generation.fetch_add(1, Ordering::AcqRel) + 1;
+        {
+            let mut guard = self.state.lock().await;
+            *guard = Some(ActivePairing {
+                code,
+                expires_at: Instant::now() + ttl,
+                remaining_attempts: MAX_PAIR_ATTEMPTS,
+            });
+            self.allowlist.set_pairing_active(true);
+        }
+
+        let this = Arc::clone(self);
+        tokio::spawn(async move {
+            tokio::time::sleep(ttl).await;
+            if this.generation.load(Ordering::Acquire) == gen_id {
+                this.close().await;
+            }
+        });
+    }
+
+    /// Closes any active pairing window immediately.
+    pub async fn close(&self) {
+        let mut guard = self.state.lock().await;
+        self.generation.fetch_add(1, Ordering::AcqRel);
+        *guard = None;
+        self.allowlist.set_pairing_active(false);
+    }
+
+    /// Returns whether the pairing window is currently open.
+    pub fn is_open(&self) -> bool {
+        self.allowlist.is_pairing_active()
+    }
+
+    async fn verify_and_pair(
+        &self,
+        candidate: &str,
+        client_fp: &str,
+        client_ip: IpAddr,
+    ) -> Result<(), AppError> {
+        self.pin_guard.ensure_allowed(client_ip).await?;
+
+        let mut guard = self.state.lock().await;
+        let Some(active) = guard.as_mut() else {
+            self.allowlist.set_pairing_active(false);
+            return Err(AppError::Message(
+                StatusCode::FORBIDDEN,
+                "Pairing window is not active".to_string(),
+            ));
+        };
+
+        if Instant::now() > active.expires_at {
+            *guard = None;
+            self.generation.fetch_add(1, Ordering::AcqRel);
+            self.allowlist.set_pairing_active(false);
+            return Err(AppError::Message(
+                StatusCode::FORBIDDEN,
+                "Pairing window expired".to_string(),
+            ));
+        }
+
+        if constant_time_eq(candidate.as_bytes(), active.code.as_bytes()) {
+            *guard = None;
+            self.generation.fetch_add(1, Ordering::AcqRel);
+            // Trust the peer BEFORE disabling pairing_active so there is no
+            // race window where the newly paired peer could be rejected.
+            self.allowlist.add_trusted(client_fp.to_ascii_uppercase());
+            self.allowlist.set_pairing_active(false);
+            drop(guard);
+            self.pin_guard.record_success(client_ip).await;
+            return Ok(());
+        }
+
+        active.remaining_attempts = active.remaining_attempts.saturating_sub(1);
+        let exhausted = active.remaining_attempts == 0;
+        if exhausted {
+            *guard = None;
+            self.generation.fetch_add(1, Ordering::AcqRel);
+            self.allowlist.set_pairing_active(false);
+        }
+        drop(guard);
+
+        self.pin_guard.record_failure(client_ip).await;
+        if exhausted {
+            Err(AppError::Message(
+                StatusCode::TOO_MANY_REQUESTS,
+                "Too many pairing attempts".to_string(),
+            ))
+        } else {
+            Err(AppError::Message(
+                StatusCode::UNAUTHORIZED,
+                "Invalid pairing code".to_string(),
+            ))
+        }
+    }
+}
 
 /// Events emitted by the v2 HTTP server that must be handled by the application.
 #[derive(Debug)]
@@ -163,6 +295,65 @@ pub enum SessionEndReasonV2 {
     Cancelled,
 }
 
+pub(crate) async fn pair(
+    body: Incoming,
+    state: AppState,
+    client_info: RequestClientInfo,
+) -> Result<JsonResponse<PairResponseDtoV1>, AppError> {
+    let PeerTrustPolicy::PairedOnly { pairing_window, .. } = &state.beam.trust_policy else {
+        return Err(AppError::Status(StatusCode::NOT_FOUND));
+    };
+
+    if !client_info.tls {
+        return Err(AppError::Message(
+            StatusCode::FORBIDDEN,
+            "TLS required for pairing".to_string(),
+        ));
+    }
+    let Some(client_fp) = client_info.cert_fingerprint() else {
+        return Err(AppError::Message(
+            StatusCode::FORBIDDEN,
+            "Client certificate required for pairing".to_string(),
+        ));
+    };
+
+    let payload = body.collect_to_json::<PairRequestDtoV1>().await?;
+    if !payload.info.fingerprint.eq_ignore_ascii_case(&client_fp) {
+        return Err(AppError::Message(
+            StatusCode::FORBIDDEN,
+            "Fingerprint does not match the client certificate".to_string(),
+        ));
+    }
+
+    pairing_window
+        .verify_and_pair(&payload.code, &client_fp, client_info.ip.ip)
+        .await?;
+
+    if let Some(tx) = &state.beam.pair_event_tx {
+        let _ = tx.try_send(BeamPairEvent {
+            ip: client_info.ip,
+            fingerprint: client_fp,
+            info: payload.info,
+        });
+    }
+
+    let info = state.info.lock().await.clone();
+    Ok(JsonResponse {
+        status: StatusCode::OK,
+        body: PairResponseDtoV1 {
+            paired: true,
+            info: RegisterResponseDtoV2 {
+                alias: info.alias,
+                version: PROTOCOL_VERSION_V2.to_string(),
+                device_model: info.device_model,
+                device_type: info.device_type,
+                fingerprint: info.token,
+                download: false,
+            },
+        },
+    })
+}
+
 pub(crate) async fn register(
     body: Incoming,
     state: AppState,
@@ -243,13 +434,11 @@ pub(crate) async fn prepare_upload(
     let v2 = require_v2(&state)?;
     let query = parse_query(req.uri().query());
 
-    check_pin(
-        v2.pin.as_deref(),
-        &v2.pin_attempts,
-        &query,
-        client_info.ip.ip,
-    )
-    .await?;
+    if let Some(pin) = v2.pin.as_deref() {
+        v2.pin_guard
+            .verify_secret(pin, query.get("pin").map(String::as_str), client_info.ip.ip)
+            .await?;
+    }
 
     let mut payload = req
         .into_body()
@@ -258,6 +447,36 @@ pub(crate) async fn prepare_upload(
 
     if payload.files.is_empty() {
         return Err(AppError::BadRequest("No files provided".to_string()));
+    }
+
+    if let Some(limits) = v2.upload_limits {
+        if payload.files.len() > limits.max_files {
+            return Err(AppError::Message(
+                StatusCode::PAYLOAD_TOO_LARGE,
+                format!("Too many files (max {})", limits.max_files),
+            ));
+        }
+        let mut total_size: u64 = 0;
+        for file in payload.files.values() {
+            if file.size > limits.max_file_size {
+                return Err(AppError::Message(
+                    StatusCode::PAYLOAD_TOO_LARGE,
+                    format!("File {} exceeds max size {}", file.file_name, limits.max_file_size),
+                ));
+            }
+            total_size = total_size.checked_add(file.size).ok_or_else(|| {
+                AppError::Message(
+                    StatusCode::PAYLOAD_TOO_LARGE,
+                    "Total upload size overflow".to_string(),
+                )
+            })?;
+            if total_size > limits.max_total_size {
+                return Err(AppError::Message(
+                    StatusCode::PAYLOAD_TOO_LARGE,
+                    format!("Total upload size exceeds max {}", limits.max_total_size),
+                ));
+            }
+        }
     }
 
     // Senders on macOS send NFD names (e.g. Korean as separate jamo). Normalize
@@ -296,6 +515,7 @@ pub(crate) async fn prepare_upload(
         *slot = Some(SessionStateV2::Pending(PendingSessionV2 {
             session_id: session_id.clone(),
             sender_ip: client_info.ip,
+            sender_fingerprint: sender_fingerprint.clone(),
             cancel: cancelled.clone(),
         }));
     }
@@ -308,7 +528,7 @@ pub(crate) async fn prepare_upload(
         session_id: session_id.clone(),
         ip: client_info.ip,
         info: payload.info,
-        sender_fingerprint,
+        sender_fingerprint: sender_fingerprint.clone(),
         files: payload.files.clone(),
         decision_tx,
     };
@@ -316,18 +536,40 @@ pub(crate) async fn prepare_upload(
         return Err(AppError::Status(StatusCode::INTERNAL_SERVER_ERROR));
     }
 
-    // The sender may cancel the request while the application is deciding.
-    // Returning with the guard still armed frees the slot and emits
-    // [ServerEventV2::PrepareUploadAborted], like a dropped connection.
-    let decision = tokio::select! {
-        decision = decision_rx => {
-            decision.map_err(|_| AppError::Status(StatusCode::INTERNAL_SERVER_ERROR))?
+    // The sender may cancel the request while the application is deciding,
+    // or a configured decision_timeout may expire.
+    let decision = match v2.upload_limits.map(|l| l.decision_timeout) {
+        Some(timeout) => {
+            tokio::select! {
+                decision = decision_rx => {
+                    decision.map_err(|_| AppError::Status(StatusCode::INTERNAL_SERVER_ERROR))?
+                }
+                _ = cancelled.cancelled() => {
+                    return Err(AppError::Message(
+                        StatusCode::FORBIDDEN,
+                        "Cancelled by sender".to_string(),
+                    ));
+                }
+                _ = tokio::time::sleep(timeout) => {
+                    return Err(AppError::Message(
+                        StatusCode::REQUEST_TIMEOUT,
+                        "Decision timed out".to_string(),
+                    ));
+                }
+            }
         }
-        _ = cancelled.cancelled() => {
-            return Err(AppError::Message(
-                StatusCode::FORBIDDEN,
-                "Cancelled by sender".to_string(),
-            ));
+        None => {
+            tokio::select! {
+                decision = decision_rx => {
+                    decision.map_err(|_| AppError::Status(StatusCode::INTERNAL_SERVER_ERROR))?
+                }
+                _ = cancelled.cancelled() => {
+                    return Err(AppError::Message(
+                        StatusCode::FORBIDDEN,
+                        "Cancelled by sender".to_string(),
+                    ));
+                }
+            }
         }
     };
 
@@ -342,20 +584,43 @@ pub(crate) async fn prepare_upload(
         PrepareUploadDecisionV2::Accept(ids) => ids,
     };
 
-    let files: HashMap<String, SessionFileV2> = payload
+    let mut files = HashMap::new();
+    let mut offsets = HashMap::new();
+    for (id, dto) in payload
         .files
         .into_iter()
         .filter(|(id, _)| accepted_ids.contains(id))
-        .map(|(id, dto)| {
-            let file = SessionFileV2 {
-                dto,
-                token: Uuid::new_v4().to_string(),
-                status: FileStatusV2::Pending,
-                attempts: 0,
-            };
-            (id, file)
-        })
-        .collect();
+    {
+        let resume_offset = match (
+            &v2.resumable_parts,
+            &sender_fingerprint,
+            dto.sha256.as_ref(),
+        ) {
+            (Some(store), Some(fp), Some(sha256)) => {
+                let key = ResumeKey {
+                    sender_fingerprint: fp.to_ascii_uppercase(),
+                    sha256: sha256.to_ascii_lowercase(),
+                    file_size: dto.size,
+                };
+                match store.get_offset(&key).await {
+                    Some(off) if off > 0 && off < dto.size => {
+                        offsets.insert(id.clone(), off);
+                        off
+                    }
+                    _ => 0,
+                }
+            }
+            _ => 0,
+        };
+        let file = SessionFileV2 {
+            dto,
+            token: Uuid::new_v4().to_string(),
+            status: FileStatusV2::Pending,
+            attempts: 0,
+            resume_offset,
+        };
+        files.insert(id, file);
+    }
 
     if files.is_empty() {
         // Nothing to transfer.
@@ -375,6 +640,7 @@ pub(crate) async fn prepare_upload(
         *slot = Some(SessionStateV2::Active(UploadSessionV2 {
             session_id: session_id.clone(),
             sender_ip: client_info.ip,
+            sender_fingerprint,
             files,
         }));
     }
@@ -387,6 +653,7 @@ pub(crate) async fn prepare_upload(
         body: PrepareUploadResponseDtoV2 {
             session_id,
             files: tokens,
+            offsets,
         },
     }
     .into_response())
@@ -411,28 +678,66 @@ pub(crate) async fn upload(
         ));
     };
 
+    let request_offset: Option<u64> = match query.get("offset") {
+        Some(raw) => Some(
+            raw.parse::<u64>()
+                .map_err(|_| AppError::BadRequest("Invalid offset".to_string()))?,
+        ),
+        None => None,
+    };
+
+    let cert_fp = client_info.cert_fingerprint();
+
     // Validate the request and mark the file as in progress.
-    let file_dto = {
+    let (file_dto, session_sender_fp, expected_resume_offset) = {
         let mut slot = v2.session.lock().await;
         let Some(SessionStateV2::Active(session)) = slot.as_mut() else {
             return Err(invalid_token_error());
         };
-        if session.session_id != *session_id || session.sender_ip != client_info.ip {
+        if session.session_id != *session_id
+            || !session.matches_sender(client_info.ip, client_info.tls, cert_fp.as_deref())
+        {
             return Err(invalid_token_error());
         }
+        let sender_fp = session.sender_fingerprint.clone();
         let Some(file) = session.files.get_mut(file_id) else {
             return Err(invalid_token_error());
         };
         if file.token != *token || file.status != FileStatusV2::Pending {
             return Err(invalid_token_error());
         }
+        if let Some(req_off) = request_offset {
+            if req_off > file.dto.size {
+                return Err(AppError::BadRequest("Offset exceeds file size".to_string()));
+            }
+            if file.resume_offset > 0 && req_off != file.resume_offset {
+                return Err(AppError::Message(
+                    StatusCode::CONFLICT,
+                    "Resume offset mismatch".to_string(),
+                ));
+            }
+        }
         file.status = FileStatusV2::InProgress;
         file.attempts = file.attempts.saturating_add(1);
-        file.dto.clone()
+        (file.dto.clone(), sender_fp, file.resume_offset)
+    };
+
+    let resume_key = match (session_sender_fp, file_dto.sha256.as_ref()) {
+        (Some(fp), Some(sha256)) => Some(ResumeKey {
+            sender_fingerprint: fp.to_ascii_uppercase(),
+            sha256: sha256.to_ascii_lowercase(),
+            file_size: file_dto.size,
+        }),
+        _ => None,
     };
 
     // Marks the file as failed if this request is aborted mid-transfer.
-    let mut upload_guard = UploadGuard::new(v2.clone(), session_id.clone(), file_id.clone());
+    let mut upload_guard = UploadGuard::new(
+        v2.clone(),
+        session_id.clone(),
+        file_id.clone(),
+        resume_key.clone(),
+    );
 
     let file_size = file_dto.size;
     let expected_sha256 = match v2.verify_checksums {
@@ -464,12 +769,30 @@ pub(crate) async fn upload(
         return Err(AppError::Status(StatusCode::INTERNAL_SERVER_ERROR));
     };
 
-    let result = common::save::save_req_to_target(
+    if let FileUploadTarget::StagedPath {
+        ref part_path,
+        keep_part_on_drop,
+        ..
+    } = target
+    {
+        if keep_part_on_drop {
+            upload_guard.set_staged_part(part_path.clone(), file_size);
+        }
+    }
+
+    let effective_offset = request_offset.or(if expected_resume_offset > 0 {
+        Some(expected_resume_offset)
+    } else {
+        None
+    });
+
+    let result = common::save::save_req_to_target_with_offset(
         req,
         target,
         file_size,
         expected_sha256.as_deref(),
         timestamps,
+        effective_offset,
     )
     .await;
 
@@ -493,6 +816,7 @@ pub(crate) async fn cancel(
     let v2 = require_v2(&state)?;
     let query = parse_query(req.uri().query());
     let session_id = query.get("sessionId");
+    let cert_fp = client_info.cert_fingerprint();
 
     // A pending prepare-upload request: the sender does not know the session
     // ID yet (it is part of the response), so a cancel from the pending
@@ -501,7 +825,7 @@ pub(crate) async fn cancel(
         let slot = v2.session.lock().await;
         match slot.as_ref() {
             Some(SessionStateV2::Pending(pending))
-                if pending.sender_ip == client_info.ip
+                if pending.matches_sender(client_info.ip, client_info.tls, cert_fp.as_deref())
                     && session_id.is_none_or(|id| *id == pending.session_id) =>
             {
                 tracing::info!(
@@ -526,7 +850,12 @@ pub(crate) async fn cancel(
             let mut slot = v2.session.lock().await;
             match slot.as_ref() {
                 Some(SessionStateV2::Active(session))
-                    if session.session_id == *session_id && session.sender_ip == client_info.ip =>
+                    if session.session_id == *session_id
+                        && session.matches_sender(
+                            client_info.ip,
+                            client_info.tls,
+                            cert_fp.as_deref(),
+                        ) =>
                 {
                     *slot = None;
                     true
@@ -640,21 +969,41 @@ struct UploadGuard {
     v2: Arc<V2State>,
     session_id: String,
     file_id: String,
+    resume_key: Option<ResumeKey>,
+    staged_part: Option<(PathBuf, u64)>,
     armed: bool,
 }
 
 impl UploadGuard {
-    fn new(v2: Arc<V2State>, session_id: String, file_id: String) -> Self {
+    fn new(
+        v2: Arc<V2State>,
+        session_id: String,
+        file_id: String,
+        resume_key: Option<ResumeKey>,
+    ) -> Self {
         Self {
             v2,
             session_id,
             file_id,
+            resume_key,
+            staged_part: None,
             armed: true,
         }
     }
 
+    fn set_staged_part(&mut self, part_path: PathBuf, expected_size: u64) {
+        self.staged_part = Some((part_path, expected_size));
+    }
+
     async fn finish(&mut self, result: SaveResult) {
         self.armed = false;
+        update_resumable_store(
+            self.v2.resumable_parts.as_ref(),
+            self.resume_key.as_ref(),
+            self.staged_part.as_ref(),
+            result,
+        )
+        .await;
         finalize_file(&self.v2, &self.session_id, &self.file_id, result).await;
     }
 }
@@ -667,9 +1016,46 @@ impl Drop for UploadGuard {
         let v2 = self.v2.clone();
         let session_id = std::mem::take(&mut self.session_id);
         let file_id = std::mem::take(&mut self.file_id);
+        let resume_key = self.resume_key.take();
+        let staged_part = self.staged_part.take();
         tokio::spawn(async move {
+            update_resumable_store(
+                v2.resumable_parts.as_ref(),
+                resume_key.as_ref(),
+                staged_part.as_ref(),
+                SaveResult::Failed,
+            )
+            .await;
             finalize_file(&v2, &session_id, &file_id, SaveResult::Failed).await;
         });
+    }
+}
+
+async fn update_resumable_store(
+    store: Option<&Arc<ResumablePartStore>>,
+    key: Option<&ResumeKey>,
+    staged_part: Option<&(PathBuf, u64)>,
+    result: SaveResult,
+) {
+    let (Some(store), Some(key)) = (store, key) else {
+        return;
+    };
+    match result {
+        SaveResult::Success | SaveResult::HashMismatch => {
+            store.remove(key).await;
+        }
+        SaveResult::Failed => {
+            if let Some((part_path, expected_size)) = staged_part {
+                if let Ok(meta) = tokio::fs::metadata(part_path).await {
+                    let len = meta.len();
+                    if len > 0 && len < *expected_size {
+                        store.record(key.clone(), part_path.clone(), len).await;
+                    } else if len == 0 {
+                        store.remove(key).await;
+                    }
+                }
+            }
+        }
     }
 }
 

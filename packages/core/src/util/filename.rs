@@ -82,6 +82,18 @@ impl Rules {
     }
 }
 
+/// Invisible Unicode bidi override and zero-width format characters used in
+/// filename extension spoofing (e.g. RLO U+202E).
+fn is_bidi_or_format_char(c: char) -> bool {
+    matches!(
+        c,
+        '\u{200B}'..='\u{200F}'
+            | '\u{202A}'..='\u{202E}'
+            | '\u{2066}'..='\u{2069}'
+            | '\u{FEFF}'
+    )
+}
+
 /// Options for [`sanitize_with`].
 #[derive(Debug, Clone, Copy)]
 pub struct Options<'a> {
@@ -123,11 +135,24 @@ pub fn sanitize_with(name: &str, rules: Rules, options: &Options) -> String {
     let normalized = normalize(name);
     let mut result = String::with_capacity(normalized.len());
     for c in normalized.chars() {
+        if is_bidi_or_format_char(c) {
+            continue;
+        }
         if rules.is_illegal_char(c) {
             result.push_str(options.replacement);
         } else {
             result.push(c);
         }
+    }
+
+    // Neutralize leading dots so untrusted peers cannot write hidden dotfiles.
+    let trimmed_dots = result.trim_start_matches('.');
+    if trimmed_dots.len() != result.len() {
+        result = if trimmed_dots.is_empty() {
+            String::new()
+        } else {
+            format!("{}{}", options.replacement, trimmed_dots)
+        };
     }
 
     if rules.is_windows_like() {
@@ -147,7 +172,7 @@ pub fn sanitize_with(name: &str, rules: Rules, options: &Options) -> String {
         truncate_bytes(&mut result, MAX_LEN);
     }
 
-    if result.is_empty() || is_relative(&result) {
+    if result.is_empty() || is_relative(&result) || result.starts_with('.') {
         result = options.placeholder.to_string();
         truncate_bytes(&mut result, MAX_LEN);
     }
@@ -174,11 +199,14 @@ pub fn is_valid(name: &str, rules: Rules) -> bool {
     let normalized = normalize(name);
     let name = normalized.as_str();
 
-    if name.is_empty() || name.len() > MAX_LEN || is_relative(name) {
+    if name.is_empty() || name.len() > MAX_LEN || is_relative(name) || name.starts_with('.') {
         return false;
     }
 
-    if name.chars().any(|c| rules.is_illegal_char(c)) {
+    if name
+        .chars()
+        .any(|c| is_bidi_or_format_char(c) || rules.is_illegal_char(c))
+    {
         return false;
     }
 
@@ -204,6 +232,12 @@ pub fn sanitize_path(path: &str, rules: Rules) -> String {
         .unwrap_or("");
 
     sanitize(last, rules)
+}
+
+/// Sanitizes a peer-supplied path using [`Rules::Universal`], collapsing
+/// directory components to a single cross-platform safe file name.
+pub fn sanitize_path_universal(path: &str) -> String {
+    sanitize_path(path, Rules::Universal)
 }
 
 /// Returns the reserved device name `name` starts with, if its stem (the part
@@ -411,6 +445,11 @@ mod tests {
             "a\\b",
             "a\u{0}b",
             "a\u{1f}b",
+            "a\u{202e}b",
+            ".bashrc",
+            ".nomedia",
+            "...",
+            ".con",
             "con",
             "con.txt",
             "console",
@@ -449,5 +488,62 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn test_strips_bidi_and_format_characters() {
+        assert_eq!(
+            sanitize("invoice\u{202e}gpj.apk", Rules::Universal),
+            "invoicegpj.apk"
+        );
+        assert_eq!(
+            sanitize(
+                "\u{feff}doc\u{200b}\u{200f}\u{202a}\u{2066}\u{2069}.txt",
+                Rules::Universal
+            ),
+            "doc.txt"
+        );
+        assert_eq!(sanitize("\u{202e}", Rules::Universal), "untitled");
+        assert!(!is_valid("invoice\u{202e}gpj.apk", Rules::Universal));
+    }
+
+    #[test]
+    fn test_neutralizes_dotfiles() {
+        for rules in [
+            Rules::Windows,
+            Rules::Hfs,
+            Rules::Fat,
+            Rules::Posix,
+            Rules::Universal,
+        ] {
+            assert_eq!(sanitize(".bashrc", rules), "_bashrc");
+            assert_eq!(sanitize(".nomedia", rules), "_nomedia");
+            assert_eq!(sanitize("..hidden", rules), "_hidden");
+            assert_eq!(sanitize("...", rules), "untitled");
+            assert_eq!(sanitize("\u{202e}.env", rules), "_env");
+            assert!(!is_valid(".bashrc", rules));
+            assert!(!is_valid("...", rules));
+        }
+        assert_eq!(sanitize(".con", Rules::Windows), "_con");
+    }
+
+    #[test]
+    fn test_sanitize_path_universal_and_oversized_utf8() {
+        assert_eq!(
+            sanitize_path_universal("../../.ssh/authorized_keys"),
+            "authorized_keys"
+        );
+        assert_eq!(sanitize_path_universal("a/b/.bashrc"), "_bashrc");
+        assert_eq!(
+            sanitize_path_universal("dir\\con.txt\u{202e}"),
+            "_.txt"
+        );
+        assert_eq!(sanitize_path_universal("dir/report."), "report_");
+
+        // 4-byte emoji UTF-8 truncation: 70 * 4 = 280 bytes -> 63 * 4 = 252 bytes.
+        let emoji_name = "🚀".repeat(70);
+        let sanitized = sanitize_path_universal(&emoji_name);
+        assert_eq!(sanitized.len(), 252);
+        assert!(sanitized.chars().all(|c| c == '🚀'));
     }
 }

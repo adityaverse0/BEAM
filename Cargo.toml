@@ -2,6 +2,7 @@
 resolver = "3"
 members = [
     "cli",
+    "packages/beam_core",
     "packages/core",
     "packages/localsend_isolates/rust",
     "server",

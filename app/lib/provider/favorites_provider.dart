@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:localsend_app/beam/beam_share_bridge.dart';
 import 'package:localsend_app/model/persistence/favorite_device.dart';
 import 'package:localsend_app/provider/persistence_provider.dart';
 import 'package:refena_flutter/refena_flutter.dart';
@@ -30,6 +33,7 @@ class AddFavoriteAction extends AsyncReduxAction<FavoritesService, List<Favorite
       device,
     ]);
     await notifier._persistence.setFavorites(updated);
+    unawaited(BeamShareBridge.instance.syncDirectShareShortcuts(updated));
     return updated;
   }
 }
@@ -54,6 +58,7 @@ class UpdateFavoriteAction extends AsyncReduxAction<FavoritesService, List<Favor
       ]..replaceRange(index, index + 1, [device]),
     );
     await notifier._persistence.setFavorites(updated);
+    unawaited(BeamShareBridge.instance.syncDirectShareShortcuts(updated));
     return updated;
   }
 }
@@ -79,6 +84,7 @@ class RemoveFavoriteAction extends AsyncReduxAction<FavoritesService, List<Favor
       ]..removeAt(index),
     );
     await notifier._persistence.setFavorites(updated);
+    unawaited(BeamShareBridge.instance.syncDirectShareShortcuts(updated));
     return updated;
   }
 }

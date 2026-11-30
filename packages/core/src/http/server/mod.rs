@@ -9,32 +9,90 @@ pub mod web;
 pub use peer_ip::PeerIp;
 
 use crate::crypto::cert::{fingerprint_from_cert_der, public_key_from_cert_der};
+use crate::http::dto_v2::RegisterDtoV2;
 use crate::http::server::internal::{InternalConfig, InternalState};
-use crate::http::server::v2::ServerEventV2;
+use crate::http::server::v2::{PairingWindow, ServerEventV2};
 use crate::http::server::web::{WebConfig, WebShare};
 use crate::http::state::ClientInfo;
+pub use common::client_cert_verifier::PeerTrustAllowlist;
 use common::client_cert_verifier::CustomClientCertVerifier;
 use common::error::AppError;
+use common::pin::PinGuard;
 use common::response;
 use common::response::BoxedBody;
-use common::session::SessionStateV2;
+use common::session::{ResumablePartStore, SessionStateV2};
 use connection_limit::{ConnectionLimiter, LimitReached, MAX_CONNECTIONS, MAX_CONNECTIONS_PER_IP};
 use hyper::body::Incoming;
 use hyper::{Method, Request, Response, StatusCode};
 use hyper_util::rt::TokioIo;
-use lru::LruCache;
 use rustls::pki_types::pem::PemObject;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use std::fmt::Debug;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
-use std::num::NonZeroUsize;
 use std::ops::Deref;
 use std::sync::Arc;
+use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::sync::{mpsc, oneshot, Mutex};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 use web::WebState;
+
+/// Trust enforcement policy for incoming peer connections.
+#[derive(Clone, Debug, Default)]
+pub enum PeerTrustPolicy {
+    /// Legacy LocalSend mode: accept any valid self-signed client certificate.
+    #[default]
+    AllowAll,
+
+    /// BEAM strict mode: require mTLS with a certificate fingerprint in
+    /// `allowlist`, except for `POST /api/beam/v1/pair` while `pairing_window`
+    /// is open.
+    PairedOnly {
+        allowlist: PeerTrustAllowlist,
+        pairing_window: Arc<PairingWindow>,
+    },
+}
+
+/// Resource limits enforced on incoming `prepare-upload` requests.
+#[derive(Clone, Copy, Debug)]
+pub struct UploadLimits {
+    pub max_files: usize,
+    pub max_file_size: u64,
+    pub max_total_size: u64,
+    pub decision_timeout: Duration,
+}
+
+/// Emitted when an unpaired peer successfully completes `POST /api/beam/v1/pair`.
+#[derive(Clone, Debug)]
+pub struct BeamPairEvent {
+    pub ip: PeerIp,
+    pub fingerprint: String,
+    pub info: RegisterDtoV2,
+}
+
+/// Optional BEAM security, resource-limit, and resume settings for the HTTP server.
+#[derive(Clone, Debug, Default)]
+pub struct BeamServerConfig {
+    pub trust_policy: PeerTrustPolicy,
+    pub upload_limits: Option<UploadLimits>,
+    pub local_network_only: bool,
+    pub pair_event_tx: Option<mpsc::Sender<BeamPairEvent>>,
+    pub resumable_parts: Option<Arc<ResumablePartStore>>,
+}
+
+impl BeamServerConfig {
+    fn allowlist(&self) -> Option<&PeerTrustAllowlist> {
+        match &self.trust_policy {
+            PeerTrustPolicy::AllowAll => None,
+            PeerTrustPolicy::PairedOnly { allowlist, .. } => Some(allowlist),
+        }
+    }
+
+    fn is_paired_only(&self) -> bool {
+        matches!(self.trust_policy, PeerTrustPolicy::PairedOnly { .. })
+    }
+}
 
 /// Configuration for the v2 (legacy) protocol endpoints.
 pub struct ServerConfigV2 {
@@ -64,8 +122,14 @@ pub(crate) struct V2State {
     /// The single upload session slot. Only one session can be active at a time.
     pub(crate) session: Mutex<Option<SessionStateV2>>,
 
-    /// Maps client IPs to the number of failed PIN attempts.
-    pub(crate) pin_attempts: Mutex<LruCache<IpAddr, u32>>,
+    /// Rate limiter for PIN attempts (normalized per-IP/64 + TTL + global cap).
+    pub(crate) pin_guard: PinGuard,
+
+    /// Optional upload limits and decision timeout.
+    pub(crate) upload_limits: Option<UploadLimits>,
+
+    /// Optional store tracking partial `.beam.part` files eligible for resume.
+    pub(crate) resumable_parts: Option<Arc<ResumablePartStore>>,
 }
 
 #[derive(Clone)]
@@ -88,9 +152,15 @@ pub struct AppState {
     /// State of the v2 protocol endpoints. `None` disables the v2 routes.
     v2: Option<Arc<V2State>>,
 
+    /// BEAM trust, local-network, pairing, and limit configuration.
+    beam: Arc<BeamServerConfig>,
+
     /// Limits the connections being served, shared by the IPv4 and IPv6 listeners.
     connection_limiter: Arc<ConnectionLimiter>,
 }
+
+use lru::LruCache;
+use std::num::NonZeroUsize;
 
 impl AppState {
     fn new(
@@ -98,6 +168,7 @@ impl AppState {
         internal_config: Option<InternalConfig>,
         v2_config: Option<ServerConfigV2>,
         web_config: WebConfig,
+        beam_config: BeamServerConfig,
     ) -> Self {
         let v2 = v2_config.map(|config| {
             Arc::new(V2State {
@@ -105,7 +176,9 @@ impl AppState {
                 verify_checksums: config.verify_checksums,
                 event_tx: config.event_tx,
                 session: Mutex::new(None),
-                pin_attempts: Mutex::new(LruCache::new(NonZeroUsize::new(200).unwrap())),
+                pin_guard: PinGuard::default_v2(),
+                upload_limits: beam_config.upload_limits,
+                resumable_parts: beam_config.resumable_parts.clone(),
             })
         });
 
@@ -122,6 +195,7 @@ impl AppState {
                 NonZeroUsize::new(200).unwrap(),
             ))),
             v2,
+            beam: Arc::new(beam_config),
             connection_limiter: ConnectionLimiter::new(MAX_CONNECTIONS, MAX_CONNECTIONS_PER_IP),
         }
     }
@@ -223,13 +297,48 @@ pub async fn start_with_port(
     web_config: WebConfig,
     stop_rx: oneshot::Receiver<()>,
 ) -> anyhow::Result<ServerHandle> {
+    start_beam_with_port(
+        port,
+        tls_config,
+        info,
+        internal_config,
+        v2_config,
+        web_config,
+        BeamServerConfig::default(),
+        stop_rx,
+    )
+    .await
+}
+
+/// Binds the server with explicit BEAM security, pairing, limit, and resume configuration.
+#[allow(clippy::too_many_arguments)]
+pub async fn start_beam_with_port(
+    port: u16,
+    tls_config: Option<TlsConfig>,
+    info: ClientInfo,
+    internal_config: Option<InternalConfig>,
+    v2_config: Option<ServerConfigV2>,
+    web_config: WebConfig,
+    beam_config: BeamServerConfig,
+    stop_rx: oneshot::Receiver<()>,
+) -> anyhow::Result<ServerHandle> {
+    if beam_config.is_paired_only() && tls_config.is_none() {
+        anyhow::bail!("PairedOnly trust policy requires TLS");
+    }
+
     // Installed before returning, so that a client built right after (which
     // skips the install when a provider exists) does not race the accept task.
     let _ = rustls::crypto::ring::default_provider().install_default();
 
     let ipv4_socket_addr = SocketAddr::new(Ipv4Addr::UNSPECIFIED.into(), port);
     let info = Arc::new(Mutex::new(info));
-    let state = AppState::new(info.clone(), internal_config, v2_config, web_config);
+    let state = AppState::new(
+        info.clone(),
+        internal_config,
+        v2_config,
+        web_config,
+        beam_config,
+    );
 
     let ipv4_listener = tokio::net::TcpListener::bind(ipv4_socket_addr).await?;
     // With port 0, the IPv6 listener must reuse the port the IPv4 listener got.
@@ -383,11 +492,14 @@ async fn start_server_with_listener(
 ) -> anyhow::Result<()> {
     // Browsers have no client certificate, so presenting one is optional while
     // the web pages are served. A certificate that is presented is still verified.
-    let mandatory_client_auth = matches!(app_state.web.share, WebShare::Disabled);
+    // In BEAM PairedOnly mode, client certificates are unconditionally mandatory.
+    let allowlist = app_state.beam.allowlist().cloned();
+    let mandatory_client_auth =
+        matches!(app_state.web.share, WebShare::Disabled) || allowlist.is_some();
 
     let tls_acceptor = match tls_config {
         Some(tls_config) => Some(
-            create_tls_config(&tls_config, mandatory_client_auth).inspect_err(|err| {
+            create_tls_config(&tls_config, mandatory_client_auth, allowlist).inspect_err(|err| {
                 tracing::error!("failed to create tls config: {err:#}");
             })?,
         ),
@@ -558,16 +670,20 @@ where
 fn create_tls_config(
     tls_config: &TlsConfig,
     mandatory_client_auth: bool,
+    allowlist: Option<PeerTrustAllowlist>,
 ) -> anyhow::Result<tokio_rustls::TlsAcceptor> {
     let config = {
         let certs = vec![CertificateDer::from_pem_slice(&tls_config.cert.as_bytes())?];
         let key = PrivateKeyDer::from_pem_slice(&tls_config.private_key.as_bytes())?;
 
         rustls::ServerConfig::builder()
-            .with_client_cert_verifier(Arc::new(CustomClientCertVerifier::try_new(
-                &tls_config.cert,
-                mandatory_client_auth,
-            )?))
+            .with_client_cert_verifier(Arc::new(
+                CustomClientCertVerifier::try_new_with_allowlist(
+                    &tls_config.cert,
+                    mandatory_client_auth,
+                    allowlist,
+                )?,
+            ))
             .with_single_cert(certs, key)?
     };
     Ok(tokio_rustls::TlsAcceptor::from(Arc::new(config)))
@@ -602,6 +718,10 @@ impl RequestClientInfo {
             (None, false) => Some(claimed.to_string()),
             (None, true) => None,
         }
+    }
+
+    fn cert_fingerprint(&self) -> Option<String> {
+        self.cert.as_deref().map(fingerprint_from_cert_der)
     }
 
     fn extract_public_key(&self) -> Option<String> {
@@ -639,9 +759,55 @@ async fn handle_request_inner(mut req: Request<Incoming>) -> Result<Response<Box
         return Err(AppError::Status(StatusCode::INTERNAL_SERVER_ERROR));
     };
 
+    if state.beam.local_network_only && !crate::util::network::is_local_network_ip(client_info.ip.ip)
+    {
+        tracing::warn!("Rejecting non-local network peer: {}", client_info.ip);
+        return Err(AppError::Message(
+            StatusCode::FORBIDDEN,
+            "Non-local network peer rejected".to_string(),
+        ));
+    }
+
+    let path = req.uri().path();
+    let method = req.method();
+
+    if let PeerTrustPolicy::PairedOnly { allowlist, .. } = &state.beam.trust_policy {
+        let is_legacy_or_web_route = matches!(
+            path,
+            "/" | "/i18n.json" | "/api/localsend/v2/prepare-download" | "/api/localsend/v2/download"
+        ) || path.starts_with("/api/localsend/v1/")
+            || path.starts_with("/api/localsend/v3/");
+        if is_legacy_or_web_route {
+            return Err(AppError::Status(StatusCode::FORBIDDEN));
+        }
+
+        if !client_info.tls {
+            return Err(AppError::Message(
+                StatusCode::FORBIDDEN,
+                "TLS required".to_string(),
+            ));
+        }
+        let Some(peer_fp) = client_info.cert_fingerprint() else {
+            return Err(AppError::Message(
+                StatusCode::FORBIDDEN,
+                "Client certificate required".to_string(),
+            ));
+        };
+
+        if !allowlist.is_trusted(&peer_fp) {
+            let is_pair_route = *method == Method::POST && path == "/api/beam/v1/pair";
+            if !(is_pair_route && allowlist.is_pairing_active()) {
+                return Err(AppError::Message(
+                    StatusCode::FORBIDDEN,
+                    "Unpaired device rejected".to_string(),
+                ));
+            }
+        }
+    }
+
     let v2_enabled = state.v2.is_some();
 
-    match (req.method(), req.uri().path()) {
+    match (method, path) {
         (&Method::GET, "/") => Ok(web::index(&state)),
         (&Method::GET, "/i18n.json") => web::i18n(&state),
         (&Method::POST, "/api/localsend/v2/prepare-download") => {
@@ -649,6 +815,11 @@ async fn handle_request_inner(mut req: Request<Incoming>) -> Result<Response<Box
         }
         (&Method::GET, "/api/localsend/v2/download") => {
             web::download(req, state, client_info).await
+        }
+        (&Method::POST, "/api/beam/v1/pair") => {
+            Ok(v2::pair(req.into_body(), state, client_info)
+                .await?
+                .into_response())
         }
         (&Method::POST, "/api/localsend/v2/register") => {
             if !v2_enabled {
@@ -689,7 +860,7 @@ async fn handle_request_inner(mut req: Request<Incoming>) -> Result<Response<Box
             v2::cancel(req, state, client_info).await
         }
         // The versioned path is retained for compatibility, but this endpoint is internal.
-        (&Method::POST, "/api/localsend/v2/show") => internal::show(req, state).await,
+        (&Method::POST, "/api/localsend/v2/show") => internal::show(req, state, client_info).await,
         (&Method::POST, "/api/localsend/v3/nonce") => {
             Ok(v3::nonce_exchange(req.into_body(), state, client_info)
                 .await?

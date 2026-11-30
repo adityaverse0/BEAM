@@ -108,6 +108,33 @@ pub struct PrepareUploadResponseDtoV2 {
     /// Map of file ID to file token.
     /// Only contains files that were accepted by the receiver.
     pub files: HashMap<String, String>,
+
+    /// Optional map of file ID to verified byte offset for resumed uploads.
+    /// Omitted when empty so existing v2 peers see the exact original JSON.
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    pub offsets: HashMap<String, u64>,
+}
+
+/// Request payload for `POST /api/beam/v1/pair`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PairRequestDtoV1 {
+    /// One-time pairing secret / 6-digit code displayed on the receiver.
+    pub code: String,
+
+    /// Sender device metadata.
+    pub info: RegisterDtoV2,
+}
+
+/// Response payload for `POST /api/beam/v1/pair`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PairResponseDtoV1 {
+    /// Always `true` on a successful 200 OK pairing response.
+    pub paired: bool,
+
+    /// Receiver device metadata.
+    pub info: RegisterResponseDtoV2,
 }
 
 pub struct PrepareUploadResultV2 {

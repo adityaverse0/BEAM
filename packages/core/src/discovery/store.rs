@@ -3,7 +3,7 @@
 use super::DiscoveryEvent;
 use crate::http::server::PeerIp;
 use crate::model::discovery::{DeviceType, ProtocolType};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::net::IpAddr;
 use std::sync::Mutex;
 use std::time::SystemTime;
@@ -566,6 +566,22 @@ impl DeviceStore {
             .iter()
             .find(|known| known.confirmed && known.device.fingerprint == fingerprint)
             .cloned()
+    }
+
+    /// Removes a device by fingerprint (e.g. upon unpairing).
+    pub(super) fn remove_by_fingerprint(&self, fingerprint: &str) -> bool {
+        let mut devices = self.devices.lock().unwrap();
+        let before = devices.len();
+        devices.retain(|known| !known.device.fingerprint.eq_ignore_ascii_case(fingerprint));
+        devices.len() != before
+    }
+
+    /// Drops any stored devices whose fingerprint is not in `trusted`.
+    #[allow(dead_code)]
+    pub(super) fn retain_fingerprints(&self, trusted: &HashSet<String>) {
+        self.devices.lock().unwrap().retain(|known| {
+            trusted.contains(&known.device.fingerprint.to_ascii_uppercase())
+        });
     }
 
     fn filtered(&self, predicate: impl Fn(&StatefulDevice) -> bool) -> Vec<StatefulDevice> {

@@ -16,7 +16,7 @@ use futures_util::StreamExt;
 use std::collections::HashSet;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, RwLock};
 use std::time::{Duration, SystemTime};
 use store::{Announcement, DeviceStore, Observation};
 use tokio::sync::{mpsc, oneshot};
@@ -78,6 +78,19 @@ pub struct DiscoveryConfig {
     pub event_tx: Option<mpsc::Sender<DiscoveryEvent>>,
 }
 
+/// Optional BEAM trust-filtering and event-driven discovery settings.
+#[derive(Clone, Default)]
+pub struct BeamDiscoveryConfig {
+    /// When `Some`, only devices whose SHA-256 fingerprint (uppercase hex) is
+    /// present in this set are dialed, stored, or emitted — unless
+    /// `pairing_active` is currently `true`.
+    pub trusted_fingerprints: Option<Arc<RwLock<HashSet<String>>>>,
+
+    /// Optional flag shared with pairing mode; while `true`, untrusted peers
+    /// may be discovered for one-time pairing.
+    pub pairing_active: Option<Arc<AtomicBool>>,
+}
+
 /// An event emitted by the discovery. Every observation is also logged in
 /// [`StatefulDevice::logs`]; the accumulated state is read from
 /// [`DiscoveryHandle::devices`].
@@ -133,6 +146,12 @@ struct DiscoveryState {
     store: DeviceStore,
     event_tx: Option<mpsc::Sender<DiscoveryEvent>>,
 
+    /// Optional allowlist restricting discovery to paired devices.
+    trusted_fingerprints: Option<Arc<RwLock<HashSet<String>>>>,
+
+    /// Optional flag allowing discovery of unpaired peers during pairing.
+    pairing_active: Option<Arc<AtomicBool>>,
+
     /// Whether announcements of other devices are answered, see
     /// [`DiscoveryHandle::set_answer_announcements`].
     answering: AtomicBool,
@@ -150,6 +169,24 @@ struct DiscoveryState {
 }
 
 impl DiscoveryState {
+    fn allows_fingerprint(&self, fingerprint: &str) -> bool {
+        let Some(trusted) = &self.trusted_fingerprints else {
+            return true;
+        };
+        if self
+            .pairing_active
+            .as_ref()
+            .is_some_and(|flag| flag.load(Ordering::Acquire))
+        {
+            return true;
+        }
+        let normalized = fingerprint.to_ascii_uppercase();
+        trusted
+            .read()
+            .expect("trusted_fingerprints lock poisoned")
+            .contains(&normalized)
+    }
+
     fn register_dto(&self) -> RegisterDtoV2 {
         RegisterDtoV2 {
             alias: self.device.alias.clone(),
@@ -198,7 +235,7 @@ impl DiscoveryState {
                 .ok_or_else(|| anyhow::anyhow!("HTTPS response carried no peer certificate"))?,
             ProtocolType::Http => response.body.fingerprint.clone(),
         };
-        if fingerprint == self.device.fingerprint {
+        if fingerprint == self.device.fingerprint || !self.allows_fingerprint(&fingerprint) {
             return Ok(None);
         }
 
@@ -334,6 +371,30 @@ impl DiscoveryHandle {
         Ok(found)
     }
 
+    /// Event-driven, unicast-first discovery for BEAM's single paired TV:
+    /// probes the cached `channels` directly without emitting multicast
+    /// announcements or `/24` subnet scans.
+    ///
+    /// Only if every cached channel fails to respond AND `fallback_announce`
+    /// is `true` does it trigger a single multicast announcement burst (to
+    /// recover from DHCP IP changes) without periodic polling.
+    pub async fn probe_direct_first(
+        &self,
+        channels: Vec<HttpChannel>,
+        fallback_announce: bool,
+    ) -> Result<Vec<StatefulDevice>, ClientError> {
+        let found = self.discover_known_http_channels(channels).await?;
+        if found.is_empty() && fallback_announce {
+            self.announce().await;
+        }
+        Ok(found)
+    }
+
+    /// Removes a device from the in-memory discovery store (e.g. when unpaired).
+    pub fn remove_device(&self, fingerprint: &str) -> bool {
+        self.state.store.remove_by_fingerprint(fingerprint)
+    }
+
     /// Discovers devices in stages, cheapest first: announces this device to
     /// the network and probes `known_channels` (e.g. the favorites), then
     /// falls back to scanning the `/24` subnets of the local interface
@@ -446,6 +507,9 @@ impl DiscoveryHandle {
     /// A channel that was dialed before is not dialed again, so two devices
     /// running this do not keep answering each other.
     pub async fn observe_inbound(&self, device: DiscoveredDevice) -> bool {
+        if !self.state.allows_fingerprint(&device.fingerprint) {
+            return false;
+        }
         let (is_new, merged) = self
             .state
             .observed(device.clone(), Observation::ReachedUs, None);
@@ -551,6 +615,16 @@ impl Drop for ScanGuard<'_> {
 /// the port is already bound by another process or because there is no network
 /// at all, discovery runs without multicast.
 pub async fn start(config: DiscoveryConfig, stop_rx: oneshot::Receiver<()>) -> DiscoveryHandle {
+    start_with_beam_config(config, BeamDiscoveryConfig::default(), stop_rx).await
+}
+
+/// Like [`start`], with BEAM trust-filtering (`trusted_fingerprints`) and
+/// optional pairing-mode override.
+pub async fn start_with_beam_config(
+    config: DiscoveryConfig,
+    beam: BeamDiscoveryConfig,
+    stop_rx: oneshot::Receiver<()>,
+) -> DiscoveryHandle {
     let (multicast_tx, mut multicast_rx) = mpsc::channel(MULTICAST_CHANNEL_SIZE);
 
     // On failure `multicast_tx` is dropped, which ends the answering task.
@@ -573,6 +647,8 @@ pub async fn start(config: DiscoveryConfig, stop_rx: oneshot::Receiver<()>) -> D
         timeout: config.timeout,
         store: DeviceStore::new(),
         event_tx: config.event_tx,
+        trusted_fingerprints: beam.trusted_fingerprints,
+        pairing_active: beam.pairing_active,
         answering: AtomicBool::new(true),
         scanning: std::sync::Mutex::new(HashSet::new()),
         dialing_back: std::sync::Mutex::new(HashSet::new()),
@@ -592,6 +668,13 @@ pub async fn start(config: DiscoveryConfig, stop_rx: oneshot::Receiver<()>) -> D
                         message,
                     } => {
                         if !state.answering.load(Ordering::Relaxed) {
+                            continue;
+                        }
+                        if !state.allows_fingerprint(&message.fingerprint) {
+                            tracing::debug!(
+                                "Ignoring multicast announcement from unpaired peer {}",
+                                message.fingerprint
+                            );
                             continue;
                         }
 

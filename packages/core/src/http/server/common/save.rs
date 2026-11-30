@@ -4,7 +4,9 @@ use http_body_util::BodyExt;
 use hyper::body::Incoming;
 use hyper::Request;
 use std::future::Future;
-use std::path::PathBuf;
+use std::io::SeekFrom;
+use std::path::{Path, PathBuf};
+use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
 use tokio::sync::{mpsc, oneshot};
 
 /// Channel capacity for file upload chunks (provides backpressure).
@@ -13,6 +15,23 @@ const UPLOAD_CHANNEL_CAPACITY: usize = 16;
 /// Size of the write buffer that coalesces incoming body chunks (typically one
 /// TLS record, ~16 KiB) into larger file writes.
 const WRITE_BUFFER_SIZE: usize = 512 * 1024;
+
+/// Phase of a streamed file transfer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TransferPhase {
+    Transferring,
+    Verifying,
+    Completed,
+    Failed,
+}
+
+/// Structured progress event for a file transfer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TransferProgress {
+    pub bytes_transferred: u64,
+    pub total_bytes: u64,
+    pub phase: TransferPhase,
+}
 
 /// Where the content of an uploaded file should go, decided by the application.
 #[derive(Debug)]
@@ -26,7 +45,7 @@ pub enum FileUploadTarget {
     ///
     /// Note: the checksum is only verified after the application reported its
     /// result, so a checksum mismatch is not observable by the application here
-    /// (unlike [FileUploadTarget::Path] and [FileUploadTarget::Fd]).
+    /// (unlike [FileUploadTarget::Path], [FileUploadTarget::StagedPath], and [FileUploadTarget::Fd]).
     Stream {
         /// Channel the server sends the binary chunks of the file into.
         binary_tx: mpsc::Sender<Bytes>,
@@ -52,6 +71,32 @@ pub enum FileUploadTarget {
         /// Optional channel on which the server reports the number of bytes
         /// written so far. Events are dropped when the channel is full.
         progress_tx: Option<mpsc::Sender<u64>>,
+    },
+
+    /// The server writes the file safely to a staging `part_path` (supporting
+    /// byte-offset resume and `O_NOFOLLOW` on Unix), verifies size & SHA-256,
+    /// syncs/applies timestamps, and atomically renames `part_path` -> `final_path`.
+    StagedPath {
+        /// Final destination path after verification succeeds.
+        final_path: PathBuf,
+
+        /// Temporary `.beam.part` staging path written to during transfer.
+        part_path: PathBuf,
+
+        /// Byte offset at which this upload resumes (`0` for a fresh transfer).
+        resume_offset: u64,
+
+        /// Whether `part_path` should be preserved on transient transport drop
+        /// so a subsequent attempt can resume. Hash mismatches and oversized
+        /// payloads always remove `part_path`.
+        keep_part_on_drop: bool,
+
+        /// Channel on which the server reports whether the file was saved
+        /// successfully, including checksum verification and atomic rename.
+        result_tx: oneshot::Sender<Result<(), String>>,
+
+        /// Optional channel emitting structured [`TransferProgress`] events.
+        progress_tx: Option<mpsc::Sender<TransferProgress>>,
     },
 
     /// The server writes the file to this raw file descriptor (Android only)
@@ -103,6 +148,7 @@ pub(crate) enum SaveResult {
 }
 
 /// Forwards the body of `req` to `target`.
+#[allow(dead_code)]
 pub(crate) async fn save_req_to_target(
     req: Request<Incoming>,
     target: FileUploadTarget,
@@ -110,6 +156,48 @@ pub(crate) async fn save_req_to_target(
     expected_sha256: Option<&str>,
     timestamps: FileTimestamps,
 ) -> SaveResult {
+    save_req_to_target_with_offset(req, target, file_size, expected_sha256, timestamps, None).await
+}
+
+/// Forwards the body of `req` to `target`, validating `request_offset` when
+/// resuming a [`FileUploadTarget::StagedPath`] transfer.
+pub(crate) async fn save_req_to_target_with_offset(
+    req: Request<Incoming>,
+    target: FileUploadTarget,
+    file_size: u64,
+    expected_sha256: Option<&str>,
+    timestamps: FileTimestamps,
+    request_offset: Option<u64>,
+) -> SaveResult {
+    if let FileUploadTarget::StagedPath {
+        final_path,
+        part_path,
+        resume_offset,
+        keep_part_on_drop,
+        result_tx,
+        progress_tx,
+    } = target
+    {
+        return save_req_to_staged_path(
+            req,
+            final_path,
+            part_path,
+            resume_offset,
+            keep_part_on_drop,
+            result_tx,
+            progress_tx,
+            file_size,
+            expected_sha256,
+            timestamps,
+            request_offset,
+        )
+        .await;
+    }
+
+    if request_offset.is_some_and(|offset| offset > 0) {
+        return SaveResult::Failed;
+    }
+
     use sha2::{Digest, Sha256};
 
     // Resolve the target into a chunk sender and a result receiver.
@@ -159,6 +247,7 @@ pub(crate) async fn save_req_to_target(
             );
             (binary_tx, result_rx, Some(result_tx))
         }
+        FileUploadTarget::StagedPath { .. } => unreachable!(),
     };
 
     // Forward the request body to the target, hashing it on the way if requested.
@@ -246,6 +335,352 @@ pub(crate) async fn save_req_to_target(
     result
 }
 
+/// Ensures an aborted staging `.part` file is removed when `keep_part_on_drop` is false.
+struct PartCleanupGuard {
+    part_path: PathBuf,
+    armed: bool,
+}
+
+impl PartCleanupGuard {
+    fn new(part_path: PathBuf, keep_part_on_drop: bool) -> Self {
+        Self {
+            part_path,
+            armed: !keep_part_on_drop,
+        }
+    }
+
+    fn arm_removal(&mut self) {
+        self.armed = true;
+    }
+
+    fn disarm(&mut self) {
+        self.armed = false;
+    }
+
+    async fn cleanup_now(&mut self) {
+        if self.armed {
+            self.armed = false;
+            let _ = tokio::fs::remove_file(&self.part_path).await;
+        }
+    }
+}
+
+impl Drop for PartCleanupGuard {
+    fn drop(&mut self) {
+        if self.armed {
+            let path = std::mem::take(&mut self.part_path);
+            let _ = std::fs::remove_file(path);
+        }
+    }
+}
+
+#[derive(Debug)]
+enum StagedWriteOutcome {
+    Success,
+    HashMismatch,
+    Failed(String),
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn save_req_to_staged_path(
+    req: Request<Incoming>,
+    final_path: PathBuf,
+    part_path: PathBuf,
+    resume_offset: u64,
+    keep_part_on_drop: bool,
+    result_tx: oneshot::Sender<Result<(), String>>,
+    progress_tx: Option<mpsc::Sender<TransferProgress>>,
+    file_size: u64,
+    expected_sha256: Option<&str>,
+    timestamps: FileTimestamps,
+    request_offset: Option<u64>,
+) -> SaveResult {
+    let mut cleanup_guard = PartCleanupGuard::new(part_path.clone(), keep_part_on_drop);
+
+    if request_offset.is_some_and(|offset| offset != resume_offset) {
+        let msg = format!(
+            "Resume offset mismatch: request specified {:?}, expected {resume_offset}",
+            request_offset
+        );
+        emit_progress(&progress_tx, resume_offset, file_size, TransferPhase::Failed);
+        cleanup_guard.disarm();
+        let _ = result_tx.send(Err(msg));
+        return SaveResult::Failed;
+    }
+
+    if resume_offset > file_size {
+        let msg = format!("Resume offset {resume_offset} exceeds expected size {file_size}");
+        emit_progress(&progress_tx, resume_offset, file_size, TransferPhase::Failed);
+        cleanup_guard.arm_removal();
+        cleanup_guard.cleanup_now().await;
+        let _ = result_tx.send(Err(msg));
+        return SaveResult::Failed;
+    }
+
+    let (binary_tx, mut binary_rx) = mpsc::channel::<Bytes>(UPLOAD_CHANNEL_CAPACITY);
+    let (writer_tx, writer_rx) = oneshot::channel::<StagedWriteOutcome>();
+    let expected_sha256_owned = expected_sha256.map(|s| s.to_string());
+    let progress_for_writer = progress_tx.clone();
+    let part_path_for_writer = part_path.clone();
+
+    tokio::spawn(async move {
+        let outcome = write_staged_file(
+            &final_path,
+            &part_path_for_writer,
+            resume_offset,
+            file_size,
+            expected_sha256_owned.as_deref(),
+            timestamps,
+            &mut binary_rx,
+            progress_for_writer,
+        )
+        .await;
+        binary_rx.close();
+        let _ = writer_tx.send(outcome);
+    });
+
+    let mut body = req.into_body();
+    let mut stream_error = false;
+    while let Some(frame) = body.frame().await {
+        match frame {
+            Ok(frame) => {
+                let Ok(data) = frame.into_data() else {
+                    continue;
+                };
+                if data.is_empty() {
+                    continue;
+                }
+                if binary_tx.send(data).await.is_err() {
+                    stream_error = true;
+                    break;
+                }
+            }
+            Err(err) => {
+                tracing::warn!("Error reading staged upload body: {err:#}");
+                stream_error = true;
+                break;
+            }
+        }
+    }
+
+    drop(binary_tx);
+
+    let outcome = match writer_rx.await {
+        Ok(outcome) => outcome,
+        Err(_) => StagedWriteOutcome::Failed("Staged writer aborted".to_string()),
+    };
+
+    let (result, error_msg) = match outcome {
+        StagedWriteOutcome::Success if !stream_error => {
+            cleanup_guard.disarm();
+            (SaveResult::Success, None)
+        }
+        StagedWriteOutcome::Success => {
+            // Stream errored even though writer happened to finish; treat as failed.
+            cleanup_guard.cleanup_now().await;
+            (SaveResult::Failed, Some("Upload aborted".to_string()))
+        }
+        StagedWriteOutcome::HashMismatch => {
+            cleanup_guard.arm_removal();
+            cleanup_guard.cleanup_now().await;
+            (
+                SaveResult::HashMismatch,
+                Some("Checksum mismatch".to_string()),
+            )
+        }
+        StagedWriteOutcome::Failed(err) => {
+            cleanup_guard.cleanup_now().await;
+            (SaveResult::Failed, Some(err))
+        }
+    };
+
+    if result != SaveResult::Success {
+        emit_progress(&progress_tx, 0, file_size, TransferPhase::Failed);
+    }
+
+    let _ = result_tx.send(match error_msg {
+        None => Ok(()),
+        Some(err) => Err(err),
+    });
+
+    result
+}
+
+fn emit_progress(
+    progress_tx: &Option<mpsc::Sender<TransferProgress>>,
+    bytes_transferred: u64,
+    total_bytes: u64,
+    phase: TransferPhase,
+) {
+    if let Some(tx) = progress_tx {
+        let _ = tx.try_send(TransferProgress {
+            bytes_transferred,
+            total_bytes,
+            phase,
+        });
+    }
+}
+
+async fn open_part_nofollow(path: &Path) -> Result<tokio::fs::File, String> {
+    let mut opts = tokio::fs::OpenOptions::new();
+    opts.read(true).write(true).create(true);
+    #[cfg(unix)]
+    opts.custom_flags(libc::O_NOFOLLOW);
+
+    let file = opts
+        .open(path)
+        .await
+        .map_err(|e| format!("Failed to open staging file {}: {e}", path.display()))?;
+
+    let meta = file
+        .metadata()
+        .await
+        .map_err(|e| format!("Failed to stat staging file {}: {e}", path.display()))?;
+    if !meta.is_file() {
+        return Err(format!("Staging path {} is not a regular file", path.display()));
+    }
+    Ok(file)
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn write_staged_file(
+    final_path: &Path,
+    part_path: &Path,
+    resume_offset: u64,
+    expected_size: u64,
+    expected_sha256: Option<&str>,
+    timestamps: FileTimestamps,
+    rx: &mut mpsc::Receiver<Bytes>,
+    progress_tx: Option<mpsc::Sender<TransferProgress>>,
+) -> StagedWriteOutcome {
+    use sha2::{Digest, Sha256};
+
+    let mut file = match open_part_nofollow(part_path).await {
+        Ok(file) => file,
+        Err(err) => return StagedWriteOutcome::Failed(err),
+    };
+
+    let existing_len = match file.metadata().await {
+        Ok(meta) => meta.len(),
+        Err(err) => {
+            return StagedWriteOutcome::Failed(format!(
+                "Failed to read staging file metadata {}: {err}",
+                part_path.display()
+            ))
+        }
+    };
+
+    if resume_offset > existing_len {
+        return StagedWriteOutcome::Failed(format!(
+            "Cannot resume from offset {resume_offset}: staging file has only {existing_len} bytes"
+        ));
+    }
+
+    if let Err(err) = file.set_len(resume_offset).await {
+        return StagedWriteOutcome::Failed(format!(
+            "Failed to truncate staging file to {resume_offset}: {err}"
+        ));
+    }
+
+    let mut hasher = expected_sha256.map(|_| Sha256::new());
+    if resume_offset > 0 {
+        if let Some(hasher) = &mut hasher {
+            if let Err(err) = file.seek(SeekFrom::Start(0)).await {
+                return StagedWriteOutcome::Failed(format!("Failed to seek staging file: {err}"));
+            }
+            let mut remaining = resume_offset;
+            let mut buf = vec![0u8; WRITE_BUFFER_SIZE.min(resume_offset as usize).max(1)];
+            while remaining > 0 {
+                let to_read = buf.len().min(remaining as usize);
+                match file.read(&mut buf[..to_read]).await {
+                    Ok(0) => {
+                        return StagedWriteOutcome::Failed(
+                            "Unexpected EOF while hashing existing partial bytes".to_string(),
+                        )
+                    }
+                    Ok(n) => {
+                        hasher.update(&buf[..n]);
+                        remaining -= n as u64;
+                    }
+                    Err(err) => {
+                        return StagedWriteOutcome::Failed(format!(
+                            "Failed to read existing partial bytes: {err}"
+                        ))
+                    }
+                }
+            }
+        }
+        if let Err(err) = file.seek(SeekFrom::Start(resume_offset)).await {
+            return StagedWriteOutcome::Failed(format!(
+                "Failed to seek to resume offset {resume_offset}: {err}"
+            ));
+        }
+    } else if let Err(err) = file.seek(SeekFrom::Start(0)).await {
+        return StagedWriteOutcome::Failed(format!("Failed to seek staging file: {err}"));
+    }
+
+    let mut writer = tokio::io::BufWriter::with_capacity(WRITE_BUFFER_SIZE, file);
+    let mut written: u64 = resume_offset;
+    emit_progress(&progress_tx, written, expected_size, TransferPhase::Transferring);
+
+    while let Some(chunk) = rx.recv().await {
+        written = match written.checked_add(chunk.len() as u64) {
+            Some(v) => v,
+            None => return StagedWriteOutcome::Failed("File size overflow".to_string()),
+        };
+        if written > expected_size {
+            return StagedWriteOutcome::Failed(format!(
+                "Expected {expected_size} bytes, received at least {written}"
+            ));
+        }
+        if let Some(hasher) = &mut hasher {
+            hasher.update(&chunk);
+        }
+        if let Err(err) = writer.write_all(&chunk).await {
+            return StagedWriteOutcome::Failed(format!("Failed to write file: {err}"));
+        }
+        emit_progress(&progress_tx, written, expected_size, TransferPhase::Transferring);
+    }
+
+    if let Err(err) = writer.flush().await {
+        return StagedWriteOutcome::Failed(format!("Failed to flush file: {err}"));
+    }
+    let file = writer.into_inner();
+
+    if written != expected_size {
+        return StagedWriteOutcome::Failed(format!(
+            "Expected {expected_size} bytes, received {written}"
+        ));
+    }
+
+    emit_progress(&progress_tx, written, expected_size, TransferPhase::Verifying);
+
+    if let (Some(hasher), Some(expected)) = (hasher, expected_sha256) {
+        let actual = crypto::hash::to_hex(&hasher.finalize());
+        if !actual.eq_ignore_ascii_case(expected) {
+            tracing::warn!("Checksum mismatch: expected {expected}, got {actual}");
+            return StagedWriteOutcome::HashMismatch;
+        }
+    }
+
+    if let Err(err) = file.sync_data().await {
+        tracing::warn!("Could not sync staging file {}: {err}", part_path.display());
+    }
+
+    apply_timestamps(file, timestamps).await;
+
+    if let Err(err) = tokio::fs::rename(part_path, final_path).await {
+        return StagedWriteOutcome::Failed(format!(
+            "Failed to finalize {} -> {}: {err}",
+            part_path.display(),
+            final_path.display()
+        ));
+    }
+
+    emit_progress(&progress_tx, written, expected_size, TransferPhase::Completed);
+    StagedWriteOutcome::Success
+}
+
 /// Spawns a task that writes incoming chunks to a file provided by `open`.
 ///
 /// Returns the sender for the binary chunks and a receiver for the final result.
@@ -330,6 +765,12 @@ async fn write_file_from_receiver(
         tracing::warn!("Could not truncate file to {written} bytes: {e}");
     }
 
+    apply_timestamps(file, timestamps).await;
+
+    Ok(())
+}
+
+async fn apply_timestamps(file: tokio::fs::File, timestamps: FileTimestamps) {
     // The timestamps are applied last because the writes and the truncation
     // above update the modification time themselves.
     //
@@ -350,6 +791,4 @@ async fn write_file_from_receiver(
             tracing::warn!("Could not set file timestamps: {e}");
         }
     }
-
-    Ok(())
 }

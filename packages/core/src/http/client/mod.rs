@@ -172,6 +172,62 @@ impl LsHttpClient {
         }
     }
 
+    /// Uploads a file starting from `offset` (for byte-offset resume), reporting
+    /// structured [`http::server::common::save::TransferProgress`] updates.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn upload_v2_resumable(
+        &self,
+        protocol: model::discovery::ProtocolType,
+        ip: &str,
+        port: u16,
+        public_key: Option<String>,
+        session_id: &str,
+        file_id: &str,
+        token: &str,
+        offset: u64,
+        total_bytes: u64,
+        content: model::transfer::FileContent,
+        progress: impl Fn(http::server::common::save::TransferProgress) + Send + Sync + 'static,
+        cancel: tokio_util::sync::CancellationToken,
+    ) -> Result<(), ClientError> {
+        use http::server::common::save::{TransferPhase, TransferProgress};
+
+        let LsHttpClient::V2(client) = self else {
+            return Err(ClientError::Other(anyhow::anyhow!(
+                "Resumable offset uploads require v2 client"
+            )));
+        };
+        let progress = Arc::new(progress);
+        let stream_progress = Arc::clone(&progress);
+        let body = upload_body_from_offset(content, offset, move |bytes_transferred| {
+            stream_progress(TransferProgress {
+                bytes_transferred,
+                total_bytes,
+                phase: TransferPhase::Transferring,
+            });
+        });
+
+        let res = client
+            .upload_at_offset(
+                protocol, ip, port, public_key, session_id, file_id, token, offset, body, cancel,
+            )
+            .await;
+
+        match &res {
+            Ok(()) => progress(TransferProgress {
+                bytes_transferred: total_bytes,
+                total_bytes,
+                phase: TransferPhase::Completed,
+            }),
+            Err(_) => progress(TransferProgress {
+                bytes_transferred: offset,
+                total_bytes,
+                phase: TransferPhase::Failed,
+            }),
+        }
+        res
+    }
+
     pub async fn cancel(
         &self,
         protocol: model::discovery::ProtocolType,
@@ -196,10 +252,20 @@ pub(super) fn upload_body(
     content: model::transfer::FileContent,
     progress: impl Fn(u64) + Send + 'static,
 ) -> reqwest::Body {
-    let mut sent = 0_u64;
-    let stream = content.into_stream().map(move |chunk| {
+    upload_body_from_offset(content, 0, progress)
+}
+
+/// Builds a streaming request body starting at `offset`, invoking `progress`
+/// with `offset + bytes_sent_in_this_attempt`.
+pub(super) fn upload_body_from_offset(
+    content: model::transfer::FileContent,
+    offset: u64,
+    progress: impl Fn(u64) + Send + 'static,
+) -> reqwest::Body {
+    let mut sent = offset;
+    let stream = content.into_stream_from_offset(offset).map(move |chunk| {
         let chunk = chunk?;
-        sent += chunk.len() as u64;
+        sent = sent.saturating_add(chunk.len() as u64);
         progress(sent);
         Ok::<Bytes, anyhow::Error>(chunk)
     });

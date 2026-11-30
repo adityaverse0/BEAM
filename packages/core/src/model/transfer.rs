@@ -52,17 +52,49 @@ impl FileContent {
     /// the peer would store a truncated (or empty) file and the transfer would
     /// look successful on this side.
     pub fn into_stream(self) -> FileStream {
+        self.into_stream_from_offset(0)
+    }
+
+    /// Normalizes the content into a stream of binary chunks starting at `offset`.
+    ///
+    /// If `offset` exceeds the file length for [`FileContent::Path`] or
+    /// [`FileContent::Fd`], the stream yields an [`Err`] item instead of
+    /// silently truncating.
+    pub fn into_stream_from_offset(self, offset: u64) -> FileStream {
         match self {
-            FileContent::Stream(rx) => {
-                tracing::info!("Reading file content via byte stream from application");
-                Box::pin(ReceiverStream::new(rx).map(Ok))
+            FileContent::Stream(mut rx) => {
+                tracing::info!("Reading file content via byte stream from application (offset={offset})");
+                if offset == 0 {
+                    Box::pin(ReceiverStream::new(rx).map(Ok))
+                } else {
+                    let (tx, out_rx) = mpsc::channel(FILE_CHANNEL_CAPACITY);
+                    tokio::spawn(async move {
+                        let mut to_skip = offset;
+                        while let Some(chunk) = rx.recv().await {
+                            if to_skip == 0 {
+                                if tx.send(Ok(chunk)).await.is_err() {
+                                    break;
+                                }
+                            } else if (chunk.len() as u64) <= to_skip {
+                                to_skip -= chunk.len() as u64;
+                            } else {
+                                let remainder = chunk.slice((to_skip as usize)..);
+                                to_skip = 0;
+                                if tx.send(Ok(remainder)).await.is_err() {
+                                    break;
+                                }
+                            }
+                        }
+                    });
+                    Box::pin(ReceiverStream::new(out_rx))
+                }
             }
             FileContent::Path(path) => {
-                tracing::info!("Reading file content from path: {}", path.display());
+                tracing::info!("Reading file content from path: {} (offset={offset})", path.display());
                 let (tx, rx) = mpsc::channel(FILE_CHANNEL_CAPACITY);
                 tokio::spawn(async move {
                     match tokio::fs::File::open(&path).await {
-                        Ok(file) => read_file_into_sender(file, tx).await,
+                        Ok(file) => seek_and_read_file(file, offset, tx).await,
                         Err(e) => {
                             tracing::error!("Failed to open {}: {e}", path.display());
                             // Re-wrapped with the path: this message is what the
@@ -83,17 +115,50 @@ impl FileContent {
             FileContent::Fd(fd) => {
                 use std::os::fd::FromRawFd;
 
-                tracing::info!("Reading file content from file descriptor: {fd}");
+                tracing::info!("Reading file content from file descriptor: {fd} (offset={offset})");
                 let (tx, rx) = mpsc::channel(FILE_CHANNEL_CAPACITY);
                 // SAFETY: the descriptor is owned by this transfer; wrapping it in
                 // a File transfers that ownership so it is closed once reading finishes.
                 let std_file = unsafe { std::fs::File::from_raw_fd(fd) };
                 let file = tokio::fs::File::from_std(std_file);
-                tokio::spawn(read_file_into_sender(file, tx));
+                tokio::spawn(seek_and_read_file(file, offset, tx));
                 Box::pin(ReceiverStream::new(rx))
             }
         }
     }
+}
+
+async fn seek_and_read_file(
+    mut file: tokio::fs::File,
+    offset: u64,
+    tx: mpsc::Sender<Result<Bytes, std::io::Error>>,
+) {
+    use std::io::SeekFrom;
+    use tokio::io::AsyncSeekExt;
+
+    if offset > 0 {
+        match file.metadata().await {
+            Ok(meta) if offset > meta.len() => {
+                let _ = tx
+                    .send(Err(std::io::Error::new(
+                        std::io::ErrorKind::InvalidInput,
+                        format!("Offset {offset} exceeds file length {}", meta.len()),
+                    )))
+                    .await;
+                return;
+            }
+            Err(e) => {
+                let _ = tx.send(Err(e)).await;
+                return;
+            }
+            Ok(_) => {}
+        }
+        if let Err(e) = file.seek(SeekFrom::Start(offset)).await {
+            let _ = tx.send(Err(e)).await;
+            return;
+        }
+    }
+    read_file_into_sender(file, tx).await;
 }
 
 /// Reads `file` to EOF, forwarding chunks on `tx`.
@@ -332,5 +397,35 @@ mod tests {
             content.extend_from_slice(&chunk.expect("a readable file must not fail the stream"));
         }
         assert_eq!(content.as_slice(), b"hello");
+    }
+
+    #[tokio::test]
+    async fn path_offset_seeks_and_validates_bounds() {
+        let path = std::env::temp_dir().join(format!("localsend-offset-{}", uuid::Uuid::new_v4()));
+        std::fs::write(&path, b"hello world").unwrap();
+
+        let chunks: Vec<_> = FileContent::Path(path.clone())
+            .into_stream_from_offset(6)
+            .collect()
+            .await;
+        let mut tail = Vec::new();
+        for chunk in chunks {
+            tail.extend_from_slice(&chunk.unwrap());
+        }
+        assert_eq!(tail.as_slice(), b"world");
+
+        let eof_chunks: Vec<_> = FileContent::Path(path.clone())
+            .into_stream_from_offset(11)
+            .collect()
+            .await;
+        assert!(eof_chunks.is_empty());
+
+        let oob_chunks: Vec<_> = FileContent::Path(path.clone())
+            .into_stream_from_offset(12)
+            .collect()
+            .await;
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!(oob_chunks.len(), 1);
+        assert!(oob_chunks[0].is_err());
     }
 }

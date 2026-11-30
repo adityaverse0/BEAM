@@ -1,8 +1,9 @@
 use super::{ClientError, ResponseExt, ResultWithPublicKey};
 use crate::http::client::url::{ApiVersion, TargetUrl};
 use crate::http::dto_v2::{
-    InfoResponseDtoV2, PrepareDownloadResponseDtoV2, PrepareUploadRequestDtoV2,
-    PrepareUploadResponseDtoV2, PrepareUploadResultV2, RegisterDtoV2, RegisterResponseDtoV2,
+    InfoResponseDtoV2, PairRequestDtoV1, PairResponseDtoV1, PrepareDownloadResponseDtoV2,
+    PrepareUploadRequestDtoV2, PrepareUploadResponseDtoV2, PrepareUploadResultV2, RegisterDtoV2,
+    RegisterResponseDtoV2,
 };
 use crate::model::discovery::ProtocolType;
 use futures_util::StreamExt;
@@ -109,6 +110,48 @@ impl LsHttpClientV2 {
         };
 
         let body = res.json::<RegisterResponseDtoV2>().await?;
+
+        Ok(ResultWithPublicKey {
+            public_key,
+            cert_fingerprint,
+            body,
+        })
+    }
+
+    /// Executes the one-time BEAM pairing handshake over HTTPS.
+    ///
+    /// `POST /api/beam/v1/pair`
+    pub async fn pair(
+        &self,
+        ip: &str,
+        port: u16,
+        payload: PairRequestDtoV1,
+    ) -> Result<ResultWithPublicKey<PairResponseDtoV1>, ClientError> {
+        let url = TargetUrl {
+            version: ApiVersion::BeamV1,
+            protocol: ProtocolType::Https.as_str(),
+            host: ip.to_string(),
+            port,
+            path: "/pair",
+            params: &[],
+        }
+        .to_string();
+
+        let res = self
+            .client
+            .post(&url)
+            .header("Content-Type", "application/json")
+            .body(serde_json::to_string(&payload)?)
+            .send()
+            .await?;
+
+        if res.status() != StatusCode::OK {
+            return res.into_error().await;
+        }
+
+        let public_key = Some(super::verify_cert_from_res(&res, None)?);
+        let cert_fingerprint = Some(super::cert_fingerprint_from_res(&res)?);
+        let body = res.json::<PairResponseDtoV1>().await?;
 
         Ok(ResultWithPublicKey {
             public_key,
@@ -249,17 +292,43 @@ impl LsHttpClientV2 {
         body: reqwest::Body,
         cancel: CancellationToken,
     ) -> Result<(), ClientError> {
+        self.upload_at_offset(
+            protocol, ip, port, public_key, session_id, file_id, token, 0, body, cancel,
+        )
+        .await
+    }
+
+    /// Uploads a file (or the remainder from `offset` bytes) to the receiver.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn upload_at_offset(
+        &self,
+        protocol: ProtocolType,
+        ip: &str,
+        port: u16,
+        public_key: Option<String>,
+        session_id: &str,
+        file_id: &str,
+        token: &str,
+        offset: u64,
+        body: reqwest::Body,
+        cancel: CancellationToken,
+    ) -> Result<(), ClientError> {
+        let offset_str = offset.to_string();
+        let mut params = vec![
+            ("sessionId", session_id),
+            ("fileId", file_id),
+            ("token", token),
+        ];
+        if offset > 0 {
+            params.push(("offset", offset_str.as_str()));
+        }
         let url = TargetUrl {
             version: ApiVersion::V2,
             protocol: protocol.as_str(),
             host: ip.to_string(),
             port,
             path: "/upload",
-            params: &[
-                ("sessionId", session_id),
-                ("fileId", file_id),
-                ("token", token),
-            ],
+            params: &params,
         }
         .to_string();
 

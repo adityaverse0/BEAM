@@ -1,4 +1,5 @@
 use crate::http::dto_v2::{InfoResponseDtoV2, PrepareDownloadResponseDtoV2};
+use crate::http::server::common::collect_to_json::{read_body_limited, MAX_JSON_BODY_BYTES};
 use crate::http::server::common::error::AppError;
 use crate::http::server::common::pin::check_pin;
 use crate::http::server::common::query::parse_query;
@@ -7,6 +8,7 @@ use crate::http::server::PeerIp;
 use crate::http::server::{AppState, RequestClientInfo};
 use crate::model::discovery::PROTOCOL_VERSION_V2;
 use crate::model::transfer::{FileContent, FileDto};
+use crate::util::filename;
 use http_body_util::{BodyExt, StreamBody};
 use hyper::body::{Frame, Incoming};
 use hyper::{http, Request, Response, StatusCode};
@@ -19,6 +21,7 @@ use std::num::NonZeroUsize;
 use std::sync::Arc;
 use tokio::sync::{mpsc, oneshot, Mutex};
 use tokio_stream::StreamExt;
+use uuid::Uuid;
 
 /// Events emitted by the web download (download API) endpoints that must be handled
 /// by the application. Web download can be enabled independently of the v2 endpoints.
@@ -195,7 +198,7 @@ pub(crate) struct WebDownloadState {
     /// Channel on which server events are emitted to the application.
     pub(crate) event_tx: mpsc::Sender<WebDownloadEvent>,
 
-    /// Download sessions, keyed by session ID (the client's IP address).
+    /// Download sessions, keyed by a random UUID session ID.
     pub(crate) sessions: Mutex<HashMap<String, WebDownloadSession>>,
 
     /// Maps client IPs to the number of failed PIN attempts.
@@ -339,10 +342,14 @@ pub(crate) async fn prepare_download(
         .and_then(|value| value.to_str().ok())
         .map(str::to_string);
 
-    // One session per IP; a new request replaces any previous session of this client.
-    let session_id = client_info.ip.to_string();
+    let _ = read_body_limited(req.into_body(), MAX_JSON_BODY_BYTES).await?;
+
+    // One session per IP; a new request replaces any previous session of this client,
+    // while keeping the session ID an unguessable cryptographic random token.
+    let session_id = Uuid::new_v4().to_string();
     {
         let mut sessions = web.sessions.lock().await;
+        sessions.retain(|_, session| session.ip != client_info.ip);
         sessions.insert(
             session_id.clone(),
             WebDownloadSession {
@@ -447,8 +454,9 @@ pub(crate) async fn download(
     let size = file.size;
     let body = file_content_body(content);
 
-    // The file name may be inside directories.
-    let file_name = file.file_name.replace('/', "-");
+    // The file name may be inside directories; flatten separators and sanitize
+    // against control/quote/CRLF/bidi/dotfile characters for Content-Disposition.
+    let file_name = sanitize_download_filename(&file.file_name);
     let encoded_file_name = utf8_percent_encode(&file_name, FILE_NAME_ENCODE_SET);
 
     let mut response = Response::new(body);
@@ -576,6 +584,11 @@ impl Drop for PendingWebSessionGuard {
     }
 }
 
+fn sanitize_download_filename(raw: &str) -> String {
+    let flattened = raw.replace(['/', '\\'], "-");
+    filename::sanitize(&flattened, filename::Rules::Universal)
+}
+
 async fn clear_pending_session(web: &WebDownloadState, session_id: &str) {
     let mut sessions = web.sessions.lock().await;
     if sessions
@@ -583,5 +596,25 @@ async fn clear_pending_session(web: &WebDownloadState, session_id: &str) {
         .is_some_and(|session| !session.accepted)
     {
         sessions.remove(session_id);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_sanitize_download_filename() {
+        assert_eq!(sanitize_download_filename("dir/data.bin"), "dir-data.bin");
+        assert_eq!(
+            sanitize_download_filename("evil\"\r\nSet-Cookie: a=b"),
+            "evil___Set-Cookie_ a=b"
+        );
+        assert_eq!(sanitize_download_filename(".."), "untitled");
+        assert_eq!(sanitize_download_filename(".bashrc"), "_bashrc");
+        assert_eq!(
+            sanitize_download_filename("photo\u{202e}gpj.exe"),
+            "photogpj.exe"
+        );
     }
 }

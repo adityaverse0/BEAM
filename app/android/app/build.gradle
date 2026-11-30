@@ -87,6 +87,10 @@ flutter {
     source '../..'
 }
 
+dependencies {
+    implementation "androidx.core:core-ktx:1.13.1"
+}
+
 // To comply with F-Droid version code schema
 // https://github.com/localsend/localsend/issues/1534
 ext.abiCodes = ["x86_64": 1, "armeabi-v7a": 2, "arm64-v8a": 3]

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:localsend_app/beam/beam_theme.dart';
 import 'package:localsend_app/gen/strings.g.dart';
 import 'package:localsend_app/model/persistence/color_mode.dart';
 import 'package:localsend_app/provider/device_info_provider.dart';
@@ -10,7 +11,7 @@ import 'package:yaru/yaru.dart' as yaru;
 
 final _borderRadius = BorderRadius.circular(5);
 
-ThemeData getTheme(ColorMode colorMode, Color customColor, Brightness brightness, DynamicColors? dynamicColors) {
+ThemeData getTheme(ColorMode colorMode, Color customColor, Brightness brightness, DynamicColors? dynamicColors, {bool isTv = false}) {
   if (colorMode == ColorMode.yaru) {
     return _getYaruTheme(brightness);
   }
@@ -49,7 +50,7 @@ ThemeData getTheme(ColorMode colorMode, Color customColor, Brightness brightness
     fontFamily = null;
   }
 
-  return ThemeData(
+  final theme = ThemeData(
     colorScheme: colorScheme,
     useMaterial3: true,
     // same density on all platforms so desktop matches mobile (defaults to compact on desktop)
@@ -80,6 +81,10 @@ ThemeData getTheme(ColorMode colorMode, Color customColor, Brightness brightness
     ),
     fontFamily: fontFamily,
   );
+  if (colorMode == ColorMode.localsend) {
+    return BeamTheme.applyBeamTokens(theme, isTv: isTv);
+  }
+  return theme;
 }
 
 Future<void> updateSystemOverlayStyle(BuildContext context) async {
