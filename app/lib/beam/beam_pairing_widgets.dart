@@ -19,7 +19,7 @@ import 'package:localsend_app/provider/settings_provider.dart';
 import 'package:localsend_app/util/native/file_picker.dart';
 import 'package:localsend_app/util/ui/snackbar.dart';
 import 'package:localsend_isolates/model/device.dart';
-import 'package:localsend_isolates/rust/api/model.dart';
+import 'package:localsend_isolates/rust/api/model.dart' hide DeviceType;
 import 'package:localsend_isolates/util/rust.dart';
 import 'package:refena_flutter/refena_flutter.dart';
 
@@ -123,7 +123,7 @@ class _BeamPairedTvHeroCardState extends State<BeamPairedTvHeroCard> with Refena
             port: tv.port,
             payload: payload,
           );
-      return response.body.toDevice(tv.ip, tv.port, true, certFingerprint: response.certFingerprint);
+      return response.body.toDevice(tv.ip, tv.port, true);
     } catch (_) {
       return null;
     }
@@ -616,7 +616,6 @@ class _BeamPairTvDialogState extends State<BeamPairTvDialog> with Refena {
           candidate.ip,
           candidate.port,
           candidate.https,
-          certFingerprint: response.certFingerprint,
         );
         if (expectedFingerprint == null || expectedFingerprint.isEmpty || device.fingerprint == expectedFingerprint) {
           return device;

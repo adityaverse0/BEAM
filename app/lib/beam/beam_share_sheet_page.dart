@@ -17,7 +17,6 @@ import 'package:localsend_app/provider/http_provider.dart';
 import 'package:localsend_app/provider/network/nearby_devices_provider.dart';
 import 'package:localsend_app/provider/network/scan_facade.dart';
 import 'package:localsend_app/provider/network/send_provider.dart';
-import 'package:localsend_app/provider/settings_provider.dart';
 import 'package:localsend_isolates/model/device.dart';
 import 'package:localsend_isolates/model/file_type.dart';
 import 'package:localsend_isolates/model/session_status.dart';
@@ -156,7 +155,7 @@ class _BeamShareSheetPageState extends State<BeamShareSheetPage> with Refena {
             port: tv.port,
             payload: payload,
           );
-      return response.body.toDevice(tv.ip, tv.port, true, certFingerprint: response.certFingerprint);
+      return response.body.toDevice(tv.ip, tv.port, true);
     } catch (_) {
       await ref.global.dispatchAsync(StartSmartScan());
       return ref.read(nearbyDevicesProvider).allDevices[tv.fingerprint];

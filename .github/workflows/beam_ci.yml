@@ -24,7 +24,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Setup Rust toolchain (from rust-toolchain.toml)
-        uses: dtolnay/rust-toolchain@master
+        run: rustup toolchain install --profile minimal
 
       - name: Cache Cargo dependencies
         uses: Swatinem/rust-cache@v2
@@ -130,12 +130,14 @@ jobs:
           channel: "stable"
 
       - name: Setup Rust toolchain + Android ARM64 target
-        uses: dtolnay/rust-toolchain@master
-        with:
-          targets: aarch64-linux-android
+        run: |
+          rustup toolchain install --profile minimal
+          rustup target add aarch64-linux-android
 
       - name: Install cargo-ndk
-        uses: taiki-e/install-action@cargo-ndk
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-ndk
 
       - name: Cache Cargo dependencies (Android ARM64)
         uses: Swatinem/rust-cache@v2

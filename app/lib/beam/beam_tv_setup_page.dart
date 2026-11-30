@@ -696,10 +696,10 @@ class _BeamTvSetupPageState extends State<BeamTvSetupPage> with Refena, WidgetsB
               child: PrettyQrView.data(
                 data: qrData,
                 errorCorrectLevel: QrErrorCorrectLevel.M,
-                decoration: PrettyQrDecoration(
+                decoration: const PrettyQrDecoration(
                   shape: PrettyQrSmoothSymbol(
                     roundFactor: 0,
-                    color: const Color(0xFF0F172A),
+                    color: Color(0xFF0F172A),
                   ),
                 ),
               ),
