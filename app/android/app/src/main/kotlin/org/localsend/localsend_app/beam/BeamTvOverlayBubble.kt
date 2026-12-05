@@ -365,8 +365,10 @@ class BeamTvOverlayBubble(context: Context) : BeamTvBubblePresenter {
             }
 
             runCatching {
-                notificationManager.notify(NOTIFICATION_ID_FALLBACK, builder.build())
-                usingFallbackNotification = true
+                notificationManager?.let { nm ->
+                    nm.notify(NOTIFICATION_ID_FALLBACK, builder.build())
+                    usingFallbackNotification = true
+                }
             }
         }
 
