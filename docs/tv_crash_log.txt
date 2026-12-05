@@ -1,0 +1,292 @@
+12-05 15:04:04.208  4848  4848 E AndroidRuntime: FATAL EXCEPTION: main
+12-05 15:04:04.208  4848  4848 E AndroidRuntime: Process: org.localsend.localsend_app.debug, PID: 4848
+12-05 15:04:04.208  4848  4848 E AndroidRuntime: java.lang.RuntimeException: Unable to start activity ComponentInfo{org.localsend.localsend_app.debug/org.localsend.localsend_app.MainActivity}: java.lang.RuntimeException: java.util.concurrent.ExecutionException: com.getkeepsafe.relinker.MissingLibraryException: Could not find 'libflutter.so'. Looked for: [armeabi-v7a, armeabi], but only found: [arm64-v8a].
+12-05 15:04:04.208  4848  4848 E AndroidRuntime: 	at android.app.ActivityThread.performLaunchActivity(ActivityThread.java:2956)
+12-05 15:04:04.208  4848  4848 E AndroidRuntime: 	at android.app.ActivityThread.handleLaunchActivity(ActivityThread.java:3104)
+12-05 15:04:04.208  4848  4848 E AndroidRuntime: 	at android.app.servertransaction.LaunchActivityItem.execute(LaunchActivityItem.java:78)
+12-05 15:04:04.208  4848  4848 E AndroidRuntime: 	at android.app.servertransaction.TransactionExecutor.executeCallbacks(TransactionExecutor.java:108)
+12-05 15:04:04.208  4848  4848 E AndroidRuntime: 	at android.app.servertransaction.TransactionExecutor.execute(TransactionExecutor.java:68)
+12-05 15:04:04.208  4848  4848 E AndroidRuntime: 	at android.app.ActivityThread$H.handleMessage(ActivityThread.java:1829)
+12-05 15:04:04.208  4848  4848 E AndroidRuntime: 	at android.os.Handler.dispatchMessage(Handler.java:110)
+12-05 15:04:04.208  4848  4848 E AndroidRuntime: 	at android.os.Looper.loop(Looper.java:193)
+12-05 15:04:04.208  4848  4848 E AndroidRuntime: 	at android.app.ActivityThread.main(ActivityThread.java:6765)
+12-05 15:04:04.208  4848  4848 E AndroidRuntime: 	at java.lang.reflect.Method.invoke(Native Method)
+12-05 15:04:04.208  4848  4848 E AndroidRuntime: 	at com.android.internal.os.RuntimeInit$MethodAndArgsCaller.run(RuntimeInit.java:539)
+12-05 15:04:04.208  4848  4848 E AndroidRuntime: 	at com.android.internal.os.ZygoteInit.main(ZygoteInit.java:858)
+12-05 15:04:04.208  4848  4848 E AndroidRuntime: Caused by: java.lang.RuntimeException: java.util.concurrent.ExecutionException: com.getkeepsafe.relinker.MissingLibraryException: Could not find 'libflutter.so'. Looked for: [armeabi-v7a, armeabi], but only found: [arm64-v8a].
+12-05 15:04:04.208  4848  4848 E AndroidRuntime: 	at io.flutter.embedding.engine.loader.FlutterLoader.ensureInitializationComplete(FlutterLoader.java:472)
+12-05 15:04:04.208  4848  4848 E AndroidRuntime: 	at io.flutter.embedding.engine.FlutterEngineGroup.<init>(FlutterEngineGroup.java:63)
+12-05 15:04:04.208  4848  4848 E AndroidRuntime: 	at io.flutter.embedding.android.FlutterActivityAndFragmentDelegate.setUpFlutterEngine(FlutterActivityAndFragmentDelegate.java:336)
+12-05 15:04:04.208  4848  4848 E AndroidRuntime: 	at io.flutter.embedding.android.FlutterActivityAndFragmentDelegate.onAttach(FlutterActivityAndFragmentDelegate.java:197)
+12-05 15:04:04.208  4848  4848 E AndroidRuntime: 	at io.flutter.embedding.android.FlutterActivity.onCreate(FlutterActivity.java:645)
+12-05 15:04:04.208  4848  4848 E AndroidRuntime: 	at org.localsend.localsend_app.MainActivity.onCreate(MainActivity.kt:71)
+12-05 15:04:04.208  4848  4848 E AndroidRuntime: 	at android.app.Activity.performCreate(Activity.java:7136)
+12-05 15:04:04.208  4848  4848 E AndroidRuntime: 	at android.app.Activity.performCreate(Activity.java:7127)
+12-05 15:04:04.208  4848  4848 E AndroidRuntime: 	at android.app.Instrumentation.callActivityOnCreate(Instrumentation.java:1271)
+12-05 15:04:04.208  4848  4848 E AndroidRuntime: 	at android.app.ActivityThread.performLaunchActivity(ActivityThread.java:2936)
+12-05 15:04:04.208  4848  4848 E AndroidRuntime: 	... 11 more
+12-05 15:04:04.208  4848  4848 E AndroidRuntime: Caused by: java.util.concurrent.ExecutionException: com.getkeepsafe.relinker.MissingLibraryException: Could not find 'libflutter.so'. Looked for: [armeabi-v7a, armeabi], but only found: [arm64-v8a].
+12-05 15:04:04.208  4848  4848 E AndroidRuntime: 	at java.util.concurrent.FutureTask.report(FutureTask.java:123)
+12-05 15:04:04.208  4848  4848 E AndroidRuntime: 	at java.util.concurrent.FutureTask.get(FutureTask.java:193)
+12-05 15:04:04.208  4848  4848 E AndroidRuntime: 	at io.flutter.embedding.engine.loader.FlutterLoader.ensureInitializationComplete(FlutterLoader.java:311)
+12-05 15:04:04.208  4848  4848 E AndroidRuntime: 	... 20 more
+12-05 15:04:04.208  4848  4848 E AndroidRuntime: Caused by: com.getkeepsafe.relinker.MissingLibraryException: Could not find 'libflutter.so'. Looked for: [armeabi-v7a, armeabi], but only found: [arm64-v8a].
+12-05 15:04:04.208  4848  4848 E AndroidRuntime: 	at com.getkeepsafe.relinker.ApkLibraryInstaller.installLibrary(ApkLibraryInstaller.java:175)
+12-05 15:04:04.208  4848  4848 E AndroidRuntime: 	at com.getkeepsafe.relinker.ReLinkerInstance.loadLibraryInternal(ReLinkerInstance.java:180)
+12-05 15:04:04.208  4848  4848 E AndroidRuntime: 	at com.getkeepsafe.relinker.ReLinkerInstance.loadLibrary(ReLinkerInstance.java:136)
+12-05 15:04:04.208  4848  4848 E AndroidRuntime: 	at com.getkeepsafe.relinker.ReLinkerInstance.loadLibrary(ReLinkerInstance.java:92)
+12-05 15:04:04.208  4848  4848 E AndroidRuntime: 	at io.flutter.embedding.engine.FlutterJNI.loadLibrary(FlutterJNI.java:148)
+12-05 15:04:04.208  4848  4848 E AndroidRuntime: 	at io.flutter.embedding.engine.loader.FlutterLoader$1.call(FlutterLoader.java:198)
+12-05 15:04:04.208  4848  4848 E AndroidRuntime: 	at io.flutter.embedding.engine.loader.FlutterLoader$1.call(FlutterLoader.java:191)
+12-05 15:04:04.208  4848  4848 E AndroidRuntime: 	at java.util.concurrent.FutureTask.run(FutureTask.java:266)
+12-05 15:04:04.208  4848  4848 E AndroidRuntime: 	at java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1167)
+12-05 15:04:04.208  4848  4848 E AndroidRuntime: 	at java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:641)
+12-05 15:04:04.208  4848  4848 E AndroidRuntime: 	at java.lang.Thread.run(Thread.java:764)
+12-05 15:04:51.643  4900  4900 E AndroidRuntime: FATAL EXCEPTION: main
+12-05 15:04:51.643  4900  4900 E AndroidRuntime: Process: org.localsend.localsend_app.debug, PID: 4900
+12-05 15:04:51.643  4900  4900 E AndroidRuntime: java.lang.RuntimeException: Unable to start activity ComponentInfo{org.localsend.localsend_app.debug/org.localsend.localsend_app.MainActivity}: java.lang.RuntimeException: java.util.concurrent.ExecutionException: com.getkeepsafe.relinker.MissingLibraryException: Could not find 'libflutter.so'. Looked for: [armeabi-v7a, armeabi], but only found: [arm64-v8a].
+12-05 15:04:51.643  4900  4900 E AndroidRuntime: 	at android.app.ActivityThread.performLaunchActivity(ActivityThread.java:2956)
+12-05 15:04:51.643  4900  4900 E AndroidRuntime: 	at android.app.ActivityThread.handleLaunchActivity(ActivityThread.java:3104)
+12-05 15:04:51.643  4900  4900 E AndroidRuntime: 	at android.app.servertransaction.LaunchActivityItem.execute(LaunchActivityItem.java:78)
+12-05 15:04:51.643  4900  4900 E AndroidRuntime: 	at android.app.servertransaction.TransactionExecutor.executeCallbacks(TransactionExecutor.java:108)
+12-05 15:04:51.643  4900  4900 E AndroidRuntime: 	at android.app.servertransaction.TransactionExecutor.execute(TransactionExecutor.java:68)
+12-05 15:04:51.643  4900  4900 E AndroidRuntime: 	at android.app.ActivityThread$H.handleMessage(ActivityThread.java:1829)
+12-05 15:04:51.643  4900  4900 E AndroidRuntime: 	at android.os.Handler.dispatchMessage(Handler.java:110)
+12-05 15:04:51.643  4900  4900 E AndroidRuntime: 	at android.os.Looper.loop(Looper.java:193)
+12-05 15:04:51.643  4900  4900 E AndroidRuntime: 	at android.app.ActivityThread.main(ActivityThread.java:6765)
+12-05 15:04:51.643  4900  4900 E AndroidRuntime: 	at java.lang.reflect.Method.invoke(Native Method)
+12-05 15:04:51.643  4900  4900 E AndroidRuntime: 	at com.android.internal.os.RuntimeInit$MethodAndArgsCaller.run(RuntimeInit.java:539)
+12-05 15:04:51.643  4900  4900 E AndroidRuntime: 	at com.android.internal.os.ZygoteInit.main(ZygoteInit.java:858)
+12-05 15:04:51.643  4900  4900 E AndroidRuntime: Caused by: java.lang.RuntimeException: java.util.concurrent.ExecutionException: com.getkeepsafe.relinker.MissingLibraryException: Could not find 'libflutter.so'. Looked for: [armeabi-v7a, armeabi], but only found: [arm64-v8a].
+12-05 15:04:51.643  4900  4900 E AndroidRuntime: 	at io.flutter.embedding.engine.loader.FlutterLoader.ensureInitializationComplete(FlutterLoader.java:472)
+12-05 15:04:51.643  4900  4900 E AndroidRuntime: 	at io.flutter.embedding.engine.FlutterEngineGroup.<init>(FlutterEngineGroup.java:63)
+12-05 15:04:51.643  4900  4900 E AndroidRuntime: 	at io.flutter.embedding.android.FlutterActivityAndFragmentDelegate.setUpFlutterEngine(FlutterActivityAndFragmentDelegate.java:336)
+12-05 15:04:51.643  4900  4900 E AndroidRuntime: 	at io.flutter.embedding.android.FlutterActivityAndFragmentDelegate.onAttach(FlutterActivityAndFragmentDelegate.java:197)
+12-05 15:04:51.643  4900  4900 E AndroidRuntime: 	at io.flutter.embedding.android.FlutterActivity.onCreate(FlutterActivity.java:645)
+12-05 15:04:51.643  4900  4900 E AndroidRuntime: 	at org.localsend.localsend_app.MainActivity.onCreate(MainActivity.kt:71)
+12-05 15:04:51.643  4900  4900 E AndroidRuntime: 	at android.app.Activity.performCreate(Activity.java:7136)
+12-05 15:04:51.643  4900  4900 E AndroidRuntime: 	at android.app.Activity.performCreate(Activity.java:7127)
+12-05 15:04:51.643  4900  4900 E AndroidRuntime: 	at android.app.Instrumentation.callActivityOnCreate(Instrumentation.java:1271)
+12-05 15:04:51.643  4900  4900 E AndroidRuntime: 	at android.app.ActivityThread.performLaunchActivity(ActivityThread.java:2936)
+12-05 15:04:51.643  4900  4900 E AndroidRuntime: 	... 11 more
+12-05 15:04:51.643  4900  4900 E AndroidRuntime: Caused by: java.util.concurrent.ExecutionException: com.getkeepsafe.relinker.MissingLibraryException: Could not find 'libflutter.so'. Looked for: [armeabi-v7a, armeabi], but only found: [arm64-v8a].
+12-05 15:04:51.643  4900  4900 E AndroidRuntime: 	at java.util.concurrent.FutureTask.report(FutureTask.java:123)
+12-05 15:04:51.643  4900  4900 E AndroidRuntime: 	at java.util.concurrent.FutureTask.get(FutureTask.java:193)
+12-05 15:04:51.643  4900  4900 E AndroidRuntime: 	at io.flutter.embedding.engine.loader.FlutterLoader.ensureInitializationComplete(FlutterLoader.java:311)
+12-05 15:04:51.643  4900  4900 E AndroidRuntime: 	... 20 more
+12-05 15:04:51.643  4900  4900 E AndroidRuntime: Caused by: com.getkeepsafe.relinker.MissingLibraryException: Could not find 'libflutter.so'. Looked for: [armeabi-v7a, armeabi], but only found: [arm64-v8a].
+12-05 15:04:51.643  4900  4900 E AndroidRuntime: 	at com.getkeepsafe.relinker.ApkLibraryInstaller.installLibrary(ApkLibraryInstaller.java:175)
+12-05 15:04:51.643  4900  4900 E AndroidRuntime: 	at com.getkeepsafe.relinker.ReLinkerInstance.loadLibraryInternal(ReLinkerInstance.java:180)
+12-05 15:04:51.643  4900  4900 E AndroidRuntime: 	at com.getkeepsafe.relinker.ReLinkerInstance.loadLibrary(ReLinkerInstance.java:136)
+12-05 15:04:51.643  4900  4900 E AndroidRuntime: 	at com.getkeepsafe.relinker.ReLinkerInstance.loadLibrary(ReLinkerInstance.java:92)
+12-05 15:04:51.643  4900  4900 E AndroidRuntime: 	at io.flutter.embedding.engine.FlutterJNI.loadLibrary(FlutterJNI.java:148)
+12-05 15:04:51.643  4900  4900 E AndroidRuntime: 	at io.flutter.embedding.engine.loader.FlutterLoader$1.call(FlutterLoader.java:198)
+12-05 15:04:51.643  4900  4900 E AndroidRuntime: 	at io.flutter.embedding.engine.loader.FlutterLoader$1.call(FlutterLoader.java:191)
+12-05 15:04:51.643  4900  4900 E AndroidRuntime: 	at java.util.concurrent.FutureTask.run(FutureTask.java:266)
+12-05 15:04:51.643  4900  4900 E AndroidRuntime: 	at java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1167)
+12-05 15:04:51.643  4900  4900 E AndroidRuntime: 	at java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:641)
+12-05 15:04:51.643  4900  4900 E AndroidRuntime: 	at java.lang.Thread.run(Thread.java:764)
+12-05 15:03:53.742   611  3081 I ActivityManager: START u0 {act=android.intent.action.MAIN cat=[android.intent.category.LEANBACK_LAUNCHER] flg=0x10200000 cmp=org.localsend.localsend_app/.MainActivity} from uid 10071
+12-05 15:03:53.781   265   265 I BufferQueueConsumer: [AppWindowToken{d611a33 token=Token{faecda2 ActivityRecord{9447d6d u0 org.localsend.localsend_app/.MainActivity t311}}}#0] This is SurfaceView BufferQueueConsumer, can drop frame(default)
+12-05 15:03:53.781   265   265 E SurfaceFlinger: add layer (AppWindowToken{d611a33 token=Token{faecda2 ActivityRecord{9447d6d u0 org.localsend.localsend_app/.MainActivity t311}}}#0)[3589].
+12-05 15:03:53.791   611   952 I ActivityManager: gc_tuning enable system_server's gc tuning when start activity org.localsend.localsend_app
+12-05 15:03:53.793   611   952 I ActivityManager: gc_tuning enable system_server's gc tuning when start activity org.localsend.localsend_app
+12-05 15:03:53.802   265   265 I BufferQueueConsumer: [9fff08 Splash Screen org.localsend.localsend_app#0] This is SurfaceView BufferQueueConsumer, can drop frame(default)
+12-05 15:03:53.802   265   265 E SurfaceFlinger: add layer (9fff08 Splash Screen org.localsend.localsend_app#0)[3589].
+12-05 15:03:53.821   265   265 I BufferQueueConsumer: [Splash Screen org.localsend.localsend_app#0] This is SurfaceView BufferQueueConsumer, can drop frame(default)
+12-05 15:03:53.821   265   265 E SurfaceFlinger: add layer (Splash Screen org.localsend.localsend_app#0)[3589].
+12-05 15:03:53.842   611   646 I ActivityManager: Start proc 4807:org.localsend.localsend_app/u0a68 for activity org.localsend.localsend_app/.MainActivity
+12-05 15:03:53.854  4807  4807 E d.localsend_ap: Unknown bits set in runtime_flags: 0x8000
+12-05 15:03:53.861  4807  4807 E d.localsend_ap: Not starting debugger since process cannot load the jdwp agent.
+12-05 15:03:53.912   265   265 I BufferQueueConsumer: [Surface(name=AppWindowToken{d611a33 token=Token{faecda2 ActivityRecord{9447d6d u0 org.localsend.localsend_app/.MainActivity t311}}})/@0xf8c9bdd - animation-leash#0] This is SurfaceView BufferQueueConsumer, can drop frame(default)
+12-05 15:03:53.912   265   265 E SurfaceFlinger: add layer (Surface(name=AppWindowToken{d611a33 token=Token{faecda2 ActivityRecord{9447d6d u0 org.localsend.localsend_app/.MainActivity t311}}})/@0xf8c9bdd - animation-leash#0)[3589].
+12-05 15:03:53.994  4807  4807 W d.localsend_ap: JIT profile information will not be recorded: profile file does not exits.
+12-05 15:03:53.996  4807  4807 I chatty  : uid=10068(org.localsend.localsend_app) identical 8 lines
+12-05 15:03:53.996  4807  4807 W d.localsend_ap: JIT profile information will not be recorded: profile file does not exits.
+12-05 15:03:54.108   265   668 E SurfaceFlinger: remove layer (Surface(name=AppWindowToken{d611a33 token=Token{faecda2 ActivityRecord{9447d6d u0 org.localsend.localsend_app/.MainActivity t311}}})/@0xf8c9bdd - animation-leash#0)[3134](0)(0x0xa6a08000).
+12-05 15:03:54.108   265   668 E SurfaceFlinger: remove layer (Surface(name=AppWindowToken{d611a33 token=Token{faecda2 ActivityRecord{9447d6d u0 org.localsend.localsend_app/.MainActivity t311}}})/@0xf8c9bdd - animation-leash#0)[3139](2560, 2560).
+12-05 15:03:54.108   265   668 E SurfaceFlinger: remove layer (Surface(name=AppWindowToken{d611a33 token=Token{faecda2 ActivityRecord{9447d6d u0 org.localsend.localsend_app/.MainActivity t311}}})/@0xf8c9bdd - animation-leash#0)[3143].
+12-05 15:03:54.108   265   668 E SurfaceFlinger: remove layer (Surface(name=AppWindowToken{d611a33 token=Token{faecda2 ActivityRecord{9447d6d u0 org.localsend.localsend_app/.MainActivity t311}}})/@0xf8c9bdd - animation-leash#0)[3153].
+12-05 15:03:54.108   265   668 E SurfaceFlinger: remove layer (Surface(name=AppWindowToken{d611a33 token=Token{faecda2 ActivityRecord{9447d6d u0 org.localsend.localsend_app/.MainActivity t311}}})/@0xf8c9bdd - animation-leash#0)[3159].
+12-05 15:03:54.108   265   668 E SurfaceFlinger: last remove layer (Surface(name=AppWindowToken{d611a33 token=Token{faecda2 ActivityRecord{9447d6d u0 org.localsend.localsend_app/.MainActivity t311}}})/@0xf8c9bdd - animation-leash#0)[3174].
+12-05 15:03:54.359  4807  4807 W d.localsend_app: type=1400 audit(0.0:9497): avc: denied { read } for name="max_map_count" dev="proc" ino=31449 scontext=u:r:untrusted_app:s0:c68,c256,c512,c768 tcontext=u:object_r:proc_max_map_count:s0 tclass=file permissive=0
+12-05 15:03:54.422  4807  4807 I flutter : [IMPORTANT:flutter/shell/common/shell.cc(528)] [Action Required]: Impeller opt-out deprecated.
+12-05 15:03:54.422  4807  4807 I flutter :     The application opted out of Impeller by either using the
+12-05 15:03:54.422  4807  4807 I flutter :     `--no-enable-impeller` flag or the
+12-05 15:03:54.422  4807  4807 I flutter :     `io.flutter.embedding.android.EnableImpeller` `AndroidManifest.xml` entry.
+12-05 15:03:54.422  4807  4807 I flutter :     These options are going to go away in an upcoming Flutter release. Remove
+12-05 15:03:54.422  4807  4807 I flutter :     the explicit opt-out. If you need to opt-out, please report a bug describing
+12-05 15:03:54.422  4807  4807 I flutter :     the issue.
+12-05 15:03:54.422  4807  4807 I flutter : 
+12-05 15:03:54.422  4807  4807 I flutter :     https://github.com/flutter/flutter/issues/new?template=02_bug.yml
+12-05 15:03:54.422  4807  4807 I flutter : 
+12-05 15:03:55.052  4807  4807 V ViewRootImpl: scheduleTraversalsImmediately  mTraversalScheduled = false packageName = org.localsend.localsend_app
+12-05 15:03:55.053  4807  4807 V ViewRootImpl: scheduleTraversals scheduleTraversalsImmediately mTraversalFirst = true mTraversalScheduled = true packageName = org.localsend.localsend_app
+12-05 15:03:55.056   265   265 I BufferQueueConsumer: [bc6a776 org.localsend.localsend_app/org.localsend.localsend_app.MainActivity#0] This is SurfaceView BufferQueueConsumer, can drop frame(default)
+12-05 15:03:55.056   265   265 E SurfaceFlinger: add layer (bc6a776 org.localsend.localsend_app/org.localsend.localsend_app.MainActivity#0)[3589].
+12-05 15:03:55.183   265   265 I BufferQueueConsumer: [org.localsend.localsend_app/org.localsend.localsend_app.MainActivity#0] This is SurfaceView BufferQueueConsumer, can drop frame(default)
+12-05 15:03:55.183   265   265 E SurfaceFlinger: add layer (org.localsend.localsend_app/org.localsend.localsend_app.MainActivity#0)[3589].
+12-05 15:03:55.185   611   662 D rengb   : handleMessage mcurrentFocus=org.localsend.localsend_app
+12-05 15:03:55.191   265   265 I BufferQueueConsumer: [SurfaceView - org.localsend.localsend_app/org.localsend.localsend_app.MainActivity#0] This is SurfaceView BufferQueueConsumer, can drop frame(default)
+12-05 15:03:55.191   265   265 E SurfaceFlinger: add layer (SurfaceView - org.localsend.localsend_app/org.localsend.localsend_app.MainActivity#0)[3589].
+12-05 15:03:55.192   265   265 E SurfaceFlinger: add layer (Background for -SurfaceView - org.localsend.localsend_app/org.localsend.localsend_app.MainActivity#0)[3589].
+12-05 15:03:55.247  4807  4807 V ViewRootImpl: scheduleTraversalsImmediately  mTraversalScheduled = true packageName = org.localsend.localsend_app
+12-05 15:03:55.299   265  1169 E SurfaceFlinger: remove layer (Splash Screen org.localsend.localsend_app#0)[3690].
+12-05 15:03:55.301   265  1169 E SurfaceFlinger: remove layer (Splash Screen org.localsend.localsend_app#0)[3134](0)(0x0xa8253000).
+12-05 15:03:55.301   265  1169 E SurfaceFlinger: remove layer (Splash Screen org.localsend.localsend_app#0)[3139](1280, 720).
+12-05 15:03:55.301   265  1169 E SurfaceFlinger: remove layer (Splash Screen org.localsend.localsend_app#0)[3143].
+12-05 15:03:55.301   265  1169 E SurfaceFlinger: remove layer (Splash Screen org.localsend.localsend_app#0)[3153].
+12-05 15:03:55.301   265  1169 E SurfaceFlinger: remove layer (Splash Screen org.localsend.localsend_app#0)[3159].
+12-05 15:03:55.301   265  1169 E SurfaceFlinger: last remove layer (Splash Screen org.localsend.localsend_app#0)[3174].
+12-05 15:03:55.318   265   324 E SurfaceFlinger: remove layer (9fff08 Splash Screen org.localsend.localsend_app#0)[3134](0)(0x0xa95f2000).
+12-05 15:03:55.318   265   324 E SurfaceFlinger: remove layer (9fff08 Splash Screen org.localsend.localsend_app#0)[3139](2560, 2560).
+12-05 15:03:55.318   265   324 E SurfaceFlinger: remove layer (9fff08 Splash Screen org.localsend.localsend_app#0)[3143].
+12-05 15:03:55.318   265   324 E SurfaceFlinger: remove layer (9fff08 Splash Screen org.localsend.localsend_app#0)[3153].
+12-05 15:03:55.318   265   324 E SurfaceFlinger: remove layer (9fff08 Splash Screen org.localsend.localsend_app#0)[3159].
+12-05 15:03:55.318   265   324 E SurfaceFlinger: last remove layer (9fff08 Splash Screen org.localsend.localsend_app#0)[3174].
+12-05 15:03:55.412  4807  4807 I flutter : 2026-12-05 15:03:55.410588    [INFO] [PersistenceService] Existing version: 3
+12-05 15:03:55.436   265   324 E SurfaceFlinger: remove layer (SurfaceView - org.localsend.localsend_app/org.localsend.localsend_app.MainActivity#0)[3712].
+12-05 15:03:55.436   265   324 E SurfaceFlinger: remove layer (SurfaceView - org.localsend.localsend_app/org.localsend.localsend_app.MainActivity#0)[3134](1)(0x0xa6a45000).
+12-05 15:03:55.436   265   324 E SurfaceFlinger: remove layer (SurfaceView - org.localsend.localsend_app/org.localsend.localsend_app.MainActivity#0)[3139](1280, 720).
+12-05 15:03:55.436   265   324 E SurfaceFlinger: remove layer (SurfaceView - org.localsend.localsend_app/org.localsend.localsend_app.MainActivity#0)[3143].
+12-05 15:03:55.436   265   324 E SurfaceFlinger: remove layer (SurfaceView - org.localsend.localsend_app/org.localsend.localsend_app.MainActivity#0)[3153].
+12-05 15:03:55.436   265   324 E SurfaceFlinger: remove layer (SurfaceView - org.localsend.localsend_app/org.localsend.localsend_app.MainActivity#0)[3159].
+12-05 15:03:55.436   265   324 E SurfaceFlinger: last remove layer (SurfaceView - org.localsend.localsend_app/org.localsend.localsend_app.MainActivity#0)[3174].
+12-05 15:03:55.437   265   668 E SurfaceFlinger: remove layer (Background for -SurfaceView - org.localsend.localsend_app/org.localsend.localsend_app.MainActivity#0)[3712].
+12-05 15:03:55.437   265   668 E SurfaceFlinger: remove layer (Background for -SurfaceView - org.localsend.localsend_app/org.localsend.localsend_app.MainActivity#0)[3134](1)(0x0xa6a4f000).
+12-05 15:03:55.437   265   668 E SurfaceFlinger: remove layer (Background for -SurfaceView - org.localsend.localsend_app/org.localsend.localsend_app.MainActivity#0)[3139](1280, 720).
+12-05 15:03:55.504   265   668 E SurfaceFlinger: remove layer (org.localsend.localsend_app/org.localsend.localsend_app.MainActivity#0)[3690].
+12-05 15:03:55.504   265   668 E SurfaceFlinger: remove layer (org.localsend.localsend_app/org.localsend.localsend_app.MainActivity#0)[3134](0)(0x0xa8270000).
+12-05 15:03:55.504   265   668 E SurfaceFlinger: remove layer (org.localsend.localsend_app/org.localsend.localsend_app.MainActivity#0)[3139](1280, 720).
+12-05 15:03:55.504   265   668 E SurfaceFlinger: remove layer (org.localsend.localsend_app/org.localsend.localsend_app.MainActivity#0)[3143].
+12-05 15:03:55.504   265   668 E SurfaceFlinger: remove layer (org.localsend.localsend_app/org.localsend.localsend_app.MainActivity#0)[3153].
+12-05 15:03:55.504   265   668 E SurfaceFlinger: remove layer (org.localsend.localsend_app/org.localsend.localsend_app.MainActivity#0)[3159].
+12-05 15:03:55.504   265   668 E SurfaceFlinger: last remove layer (org.localsend.localsend_app/org.localsend.localsend_app.MainActivity#0)[3174].
+12-05 15:03:55.505   265   668 E SurfaceFlinger: remove layer (org.localsend.localsend_app/org.localsend.localsend_app.MainActivity#0)[3712].
+12-05 15:03:55.525   611   952 W ActivityManager: ActivityRecord idle....org.localsend.localsend_app
+12-05 15:03:55.525   611   952 W ActivityManager: set persist.tcl.standby.processName...org.localsend.localsend_app
+12-05 15:03:55.559   265   668 E SurfaceFlinger: remove layer (bc6a776 org.localsend.localsend_app/org.localsend.localsend_app.MainActivity#0)[3134](0)(0x0xa6a08000).
+12-05 15:03:55.560   265   668 E SurfaceFlinger: remove layer (bc6a776 org.localsend.localsend_app/org.localsend.localsend_app.MainActivity#0)[3139](2560, 2560).
+12-05 15:03:55.560   265   668 E SurfaceFlinger: remove layer (bc6a776 org.localsend.localsend_app/org.localsend.localsend_app.MainActivity#0)[3143].
+12-05 15:03:55.560   265   668 E SurfaceFlinger: remove layer (bc6a776 org.localsend.localsend_app/org.localsend.localsend_app.MainActivity#0)[3153].
+12-05 15:03:55.560   265   668 E SurfaceFlinger: remove layer (bc6a776 org.localsend.localsend_app/org.localsend.localsend_app.MainActivity#0)[3159].
+12-05 15:03:55.560   265   668 E SurfaceFlinger: last remove layer (bc6a776 org.localsend.localsend_app/org.localsend.localsend_app.MainActivity#0)[3174].
+12-05 15:03:55.560   611   952 E ActivityManager: Activity Manager Crash. UID:1000 PID:611 TRANS:15
+12-05 15:03:58.614   611   952 I ActivityManager: START u0 {act=android.intent.action.MAIN cat=[android.intent.category.LEANBACK_LAUNCHER] flg=0x10200000 cmp=org.localsend.localsend_app.debug/org.localsend.localsend_app.MainActivity} from uid 10071
+12-05 15:03:58.638   265   265 I BufferQueueConsumer: [AppWindowToken{7ebdf2d token=Token{fea0244 ActivityRecord{f02f757 u0 org.localsend.localsend_app.debug/org.localsend.localsend_app.MainActivity t312}}}#0] This is SurfaceView BufferQueueConsumer, can drop frame(default)
+12-05 15:03:58.638   265   265 E SurfaceFlinger: add layer (AppWindowToken{7ebdf2d token=Token{fea0244 ActivityRecord{f02f757 u0 org.localsend.localsend_app.debug/org.localsend.localsend_app.MainActivity t312}}}#0)[3589].
+12-05 15:03:58.646   611   952 I ActivityManager: gc_tuning enable system_server's gc tuning when start activity org.localsend.localsend_app.debug
+12-05 15:03:58.649   611   952 I ActivityManager: gc_tuning enable system_server's gc tuning when start activity org.localsend.localsend_app.debug
+12-05 15:03:58.656   265   265 I BufferQueueConsumer: [6c6c6e5 Splash Screen org.localsend.localsend_app.debug#0] This is SurfaceView BufferQueueConsumer, can drop frame(default)
+12-05 15:03:58.656   265   265 E SurfaceFlinger: add layer (6c6c6e5 Splash Screen org.localsend.localsend_app.debug#0)[3589].
+12-05 15:03:58.671   265   265 I BufferQueueConsumer: [Splash Screen org.localsend.localsend_app.debug#0] This is SurfaceView BufferQueueConsumer, can drop frame(default)
+12-05 15:03:58.672   265   265 E SurfaceFlinger: add layer (Splash Screen org.localsend.localsend_app.debug#0)[3589].
+12-05 15:03:58.702   611   646 I ActivityManager: Start proc 4848:org.localsend.localsend_app.debug/u0a72 for activity org.localsend.localsend_app.debug/org.localsend.localsend_app.MainActivity
+12-05 15:03:58.931   265   265 I BufferQueueConsumer: [Surface(name=AppWindowToken{7ebdf2d token=Token{fea0244 ActivityRecord{f02f757 u0 org.localsend.localsend_app.debug/org.localsend.localsend_app.MainActivity t312}}})/@0x96ff3c8 - animation-leash#0] This is SurfaceView BufferQueueConsumer, can drop frame(default)
+12-05 15:03:58.932   265   265 E SurfaceFlinger: add layer (Surface(name=AppWindowToken{7ebdf2d token=Token{fea0244 ActivityRecord{f02f757 u0 org.localsend.localsend_app.debug/org.localsend.localsend_app.MainActivity t312}}})/@0x96ff3c8 - animation-leash#0)[3589].
+12-05 15:03:59.129   265   668 E SurfaceFlinger: remove layer (Surface(name=AppWindowToken{7ebdf2d token=Token{fea0244 ActivityRecord{f02f757 u0 org.localsend.localsend_app.debug/org.localsend.localsend_app.MainActivity t312}}})/@0x96ff3c8 - animation-leash#0)[3134](0)(0x0xa6a7a000).
+12-05 15:03:59.129   265   668 E SurfaceFlinger: remove layer (Surface(name=AppWindowToken{7ebdf2d token=Token{fea0244 ActivityRecord{f02f757 u0 org.localsend.localsend_app.debug/org.localsend.localsend_app.MainActivity t312}}})/@0x96ff3c8 - animation-leash#0)[3139](2560, 2560).
+12-05 15:03:59.129   265   668 E SurfaceFlinger: remove layer (Surface(name=AppWindowToken{7ebdf2d token=Token{fea0244 ActivityRecord{f02f757 u0 org.localsend.localsend_app.debug/org.localsend.localsend_app.MainActivity t312}}})/@0x96ff3c8 - animation-leash#0)[3143].
+12-05 15:03:59.129   265   668 E SurfaceFlinger: remove layer (Surface(name=AppWindowToken{7ebdf2d token=Token{fea0244 ActivityRecord{f02f757 u0 org.localsend.localsend_app.debug/org.localsend.localsend_app.MainActivity t312}}})/@0x96ff3c8 - animation-leash#0)[3153].
+12-05 15:03:59.129   265   668 E SurfaceFlinger: remove layer (Surface(name=AppWindowToken{7ebdf2d token=Token{fea0244 ActivityRecord{f02f757 u0 org.localsend.localsend_app.debug/org.localsend.localsend_app.MainActivity t312}}})/@0x96ff3c8 - animation-leash#0)[3159].
+12-05 15:03:59.129   265   668 E SurfaceFlinger: last remove layer (Surface(name=AppWindowToken{7ebdf2d token=Token{fea0244 ActivityRecord{f02f757 u0 org.localsend.localsend_app.debug/org.localsend.localsend_app.MainActivity t312}}})/@0x96ff3c8 - animation-leash#0)[3174].
+12-05 15:04:00.396  4807  4865 D ProfileInstaller: Skipping profile installation for org.localsend.localsend_app
+12-05 15:04:03.369  4848  4848 I lsend_app.debu: Rejecting re-init on previously-failed class java.lang.Class<io.flutter.embedding.android.FlutterActivity$1>: java.lang.NoClassDefFoundError: Failed resolution of: Landroid/window/OnBackAnimationCallback;
+12-05 15:04:03.370  4848  4848 I lsend_app.debu: Caused by: java.lang.ClassNotFoundException: Didn't find class "android.window.OnBackAnimationCallback" on path: DexPathList[[zip file "/data/app/org.localsend.localsend_app.debug-dYjGFFNbFM8QCUMGOGzxfg==/base.apk"],nativeLibraryDirectories=[/data/app/org.localsend.localsend_app.debug-dYjGFFNbFM8QCUMGOGzxfg==/lib/arm, /data/app/org.localsend.localsend_app.debug-dYjGFFNbFM8QCUMGOGzxfg==/base.apk!/lib/armeabi-v7a, /system/lib, /vendor/lib, /system/product/lib]]
+12-05 15:04:03.372  4848  4848 I lsend_app.debu: Rejecting re-init on previously-failed class java.lang.Class<io.flutter.embedding.android.FlutterActivity$1>: java.lang.NoClassDefFoundError: Failed resolution of: Landroid/window/OnBackAnimationCallback;
+12-05 15:04:03.373  4848  4848 I lsend_app.debu: Caused by: java.lang.ClassNotFoundException: Didn't find class "android.window.OnBackAnimationCallback" on path: DexPathList[[zip file "/data/app/org.localsend.localsend_app.debug-dYjGFFNbFM8QCUMGOGzxfg==/base.apk"],nativeLibraryDirectories=[/data/app/org.localsend.localsend_app.debug-dYjGFFNbFM8QCUMGOGzxfg==/lib/arm, /data/app/org.localsend.localsend_app.debug-dYjGFFNbFM8QCUMGOGzxfg==/base.apk!/lib/armeabi-v7a, /system/lib, /vendor/lib, /system/product/lib]]
+12-05 15:04:03.378  4848  4848 I lsend_app.debu: Rejecting re-init on previously-failed class java.lang.Class<io.flutter.embedding.android.FlutterActivity$$ExternalSyntheticLambda0>: java.lang.NoClassDefFoundError: Failed resolution of: Landroid/window/OnBackInvokedCallback;
+12-05 15:04:03.379  4848  4848 I lsend_app.debu: Caused by: java.lang.ClassNotFoundException: Didn't find class "android.window.OnBackInvokedCallback" on path: DexPathList[[zip file "/data/app/org.localsend.localsend_app.debug-dYjGFFNbFM8QCUMGOGzxfg==/base.apk"],nativeLibraryDirectories=[/data/app/org.localsend.localsend_app.debug-dYjGFFNbFM8QCUMGOGzxfg==/lib/arm, /data/app/org.localsend.localsend_app.debug-dYjGFFNbFM8QCUMGOGzxfg==/base.apk!/lib/armeabi-v7a, /system/lib, /vendor/lib, /system/product/lib]]
+12-05 15:04:03.381  4848  4848 I lsend_app.debu: Rejecting re-init on previously-failed class java.lang.Class<io.flutter.embedding.android.FlutterActivity$$ExternalSyntheticLambda0>: java.lang.NoClassDefFoundError: Failed resolution of: Landroid/window/OnBackInvokedCallback;
+12-05 15:04:03.382  4848  4848 I lsend_app.debu: Caused by: java.lang.ClassNotFoundException: Didn't find class "android.window.OnBackInvokedCallback" on path: DexPathList[[zip file "/data/app/org.localsend.localsend_app.debug-dYjGFFNbFM8QCUMGOGzxfg==/base.apk"],nativeLibraryDirectories=[/data/app/org.localsend.localsend_app.debug-dYjGFFNbFM8QCUMGOGzxfg==/lib/arm, /data/app/org.localsend.localsend_app.debug-dYjGFFNbFM8QCUMGOGzxfg==/base.apk!/lib/armeabi-v7a, /system/lib, /vendor/lib, /system/product/lib]]
+12-05 15:04:03.601  4848  4868 D FlutterJNI: Beginning load of flutter...
+12-05 15:04:03.617  4848  4868 D FlutterJNI: Loading the library normally failed: java.lang.UnsatisfiedLinkError: dalvik.system.PathClassLoader[DexPathList[[zip file "/data/app/org.localsend.localsend_app.debug-dYjGFFNbFM8QCUMGOGzxfg==/base.apk"],nativeLibraryDirectories=[/data/app/org.localsend.localsend_app.debug-dYjGFFNbFM8QCUMGOGzxfg==/lib/arm, /data/app/org.localsend.localsend_app.debug-dYjGFFNbFM8QCUMGOGzxfg==/base.apk!/lib/armeabi-v7a, /system/lib, /vendor/lib, /system/product/lib]]] couldn't find "libflutter.so"
+12-05 15:04:03.617  4848  4868 D FlutterJNI: 	at java.lang.Runtime.loadLibrary0(Runtime.java:1012)
+12-05 15:04:03.617  4848  4868 D FlutterJNI: 	at java.lang.System.loadLibrary(System.java:1669)
+12-05 15:04:03.617  4848  4868 D FlutterJNI: 	at com.getkeepsafe.relinker.SystemLibraryLoader.loadLibrary(SystemLibraryLoader.java:25)
+12-05 15:04:03.617  4848  4868 D FlutterJNI: 	at com.getkeepsafe.relinker.ReLinkerInstance.loadLibraryInternal(ReLinkerInstance.java:163)
+12-05 15:04:03.617  4848  4868 D FlutterJNI: 	at com.getkeepsafe.relinker.ReLinkerInstance.loadLibrary(ReLinkerInstance.java:136)
+12-05 15:04:03.617  4848  4868 D FlutterJNI: 	at com.getkeepsafe.relinker.ReLinkerInstance.loadLibrary(ReLinkerInstance.java:92)
+12-05 15:04:03.617  4848  4868 D FlutterJNI: 	at io.flutter.embedding.engine.FlutterJNI.loadLibrary(FlutterJNI.java:148)
+12-05 15:04:03.617  4848  4868 D FlutterJNI: 	at io.flutter.embedding.engine.loader.FlutterLoader$1.call(FlutterLoader.java:198)
+12-05 15:04:03.617  4848  4868 D FlutterJNI: 	at io.flutter.embedding.engine.loader.FlutterLoader$1.call(FlutterLoader.java:191)
+12-05 15:04:03.617  4848  4868 D FlutterJNI: 	at java.util.concurrent.FutureTask.run(FutureTask.java:266)
+12-05 15:04:03.617  4848  4868 D FlutterJNI: 	at java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1167)
+12-05 15:04:03.617  4848  4868 D FlutterJNI: 	at java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:641)
+12-05 15:04:03.617  4848  4868 D FlutterJNI: 	at java.lang.Thread.run(Thread.java:764)
+12-05 15:04:03.618  4848  4868 D FlutterJNI: flutter (null) was not loaded normally, re-linking...
+12-05 15:04:03.623  4848  4868 D FlutterJNI: Looking for lib/armeabi-v7a/libflutter.so in APK /data/app/org.localsend.localsend_app.debug-dYjGFFNbFM8QCUMGOGzxfg==/base.apk...
+12-05 15:04:03.625  4848  4868 D FlutterJNI: Looking for lib/armeabi/libflutter.so in APK /data/app/org.localsend.localsend_app.debug-dYjGFFNbFM8QCUMGOGzxfg==/base.apk...
+12-05 15:04:03.626  4848  4868 D FlutterJNI: Looking for lib/armeabi-v7a/libflutter.so in APK /data/app/org.localsend.localsend_app.debug-dYjGFFNbFM8QCUMGOGzxfg==/base.apk...
+12-05 15:04:03.628  4848  4868 D FlutterJNI: Looking for lib/armeabi/libflutter.so in APK /data/app/org.localsend.localsend_app.debug-dYjGFFNbFM8QCUMGOGzxfg==/base.apk...
+12-05 15:04:03.629  4848  4868 D FlutterJNI: Looking for lib/armeabi-v7a/libflutter.so in APK /data/app/org.localsend.localsend_app.debug-dYjGFFNbFM8QCUMGOGzxfg==/base.apk...
+12-05 15:04:03.631  4848  4868 D FlutterJNI: Looking for lib/armeabi/libflutter.so in APK /data/app/org.localsend.localsend_app.debug-dYjGFFNbFM8QCUMGOGzxfg==/base.apk...
+12-05 15:04:03.632  4848  4868 D FlutterJNI: Looking for lib/armeabi-v7a/libflutter.so in APK /data/app/org.localsend.localsend_app.debug-dYjGFFNbFM8QCUMGOGzxfg==/base.apk...
+12-05 15:04:03.634  4848  4868 D FlutterJNI: Looking for lib/armeabi/libflutter.so in APK /data/app/org.localsend.localsend_app.debug-dYjGFFNbFM8QCUMGOGzxfg==/base.apk...
+12-05 15:04:03.635  4848  4868 D FlutterJNI: Looking for lib/armeabi-v7a/libflutter.so in APK /data/app/org.localsend.localsend_app.debug-dYjGFFNbFM8QCUMGOGzxfg==/base.apk...
+12-05 15:04:03.636  4848  4868 D FlutterJNI: Looking for lib/armeabi/libflutter.so in APK /data/app/org.localsend.localsend_app.debug-dYjGFFNbFM8QCUMGOGzxfg==/base.apk...
+12-05 15:04:04.195  4848  4848 E FlutterLoader: Flutter initialization failed.
+12-05 15:04:04.195  4848  4848 E FlutterLoader: java.util.concurrent.ExecutionException: com.getkeepsafe.relinker.MissingLibraryException: Could not find 'libflutter.so'. Looked for: [armeabi-v7a, armeabi], but only found: [arm64-v8a].
+12-05 15:04:04.195  4848  4848 E FlutterLoader: 	at java.util.concurrent.FutureTask.report(FutureTask.java:123)
+12-05 15:04:04.195  4848  4848 E FlutterLoader: 	at java.util.concurrent.FutureTask.get(FutureTask.java:193)
+12-05 15:04:04.195  4848  4848 E FlutterLoader: 	at io.flutter.embedding.engine.loader.FlutterLoader.ensureInitializationComplete(FlutterLoader.java:311)
+12-05 15:04:04.195  4848  4848 E FlutterLoader: 	at io.flutter.embedding.engine.FlutterEngineGroup.<init>(FlutterEngineGroup.java:63)
+12-05 15:04:04.195  4848  4848 E FlutterLoader: 	at io.flutter.embedding.android.FlutterActivityAndFragmentDelegate.setUpFlutterEngine(FlutterActivityAndFragmentDelegate.java:336)
+12-05 15:04:04.195  4848  4848 E FlutterLoader: 	at io.flutter.embedding.android.FlutterActivityAndFragmentDelegate.onAttach(FlutterActivityAndFragmentDelegate.java:197)
+12-05 15:04:04.195  4848  4848 E FlutterLoader: 	at io.flutter.embedding.android.FlutterActivity.onCreate(FlutterActivity.java:645)
+12-05 15:04:04.195  4848  4848 E FlutterLoader: 	at org.localsend.localsend_app.MainActivity.onCreate(MainActivity.kt:71)
+12-05 15:04:04.195  4848  4848 E FlutterLoader: 	at android.app.Activity.performCreate(Activity.java:7136)
+12-05 15:04:04.195  4848  4848 E FlutterLoader: 	at android.app.Activity.performCreate(Activity.java:7127)
+12-05 15:04:04.195  4848  4848 E FlutterLoader: 	at android.app.Instrumentation.callActivityOnCreate(Instrumentation.java:1271)
+12-05 15:04:04.195  4848  4848 E FlutterLoader: 	at android.app.ActivityThread.performLaunchActivity(ActivityThread.java:2936)
+12-05 15:04:04.195  4848  4848 E FlutterLoader: 	at android.app.ActivityThread.handleLaunchActivity(ActivityThread.java:3104)
+12-05 15:04:04.195  4848  4848 E FlutterLoader: 	at android.app.servertransaction.LaunchActivityItem.execute(LaunchActivityItem.java:78)
+12-05 15:04:04.195  4848  4848 E FlutterLoader: 	at android.app.servertransaction.TransactionExecutor.executeCallbacks(TransactionExecutor.java:108)
+12-05 15:04:04.195  4848  4848 E FlutterLoader: 	at android.app.servertransaction.TransactionExecutor.execute(TransactionExecutor.java:68)
+12-05 15:04:04.195  4848  4848 E FlutterLoader: 	at android.app.ActivityThread$H.handleMessage(ActivityThread.java:1829)
+12-05 15:04:04.195  4848  4848 E FlutterLoader: 	at android.os.Handler.dispatchMessage(Handler.java:110)
+12-05 15:04:04.195  4848  4848 E FlutterLoader: 	at android.os.Looper.loop(Looper.java:193)
+12-05 15:04:04.195  4848  4848 E FlutterLoader: 	at android.app.ActivityThread.main(ActivityThread.java:6765)
+12-05 15:04:04.195  4848  4848 E FlutterLoader: 	at java.lang.reflect.Method.invoke(Native Method)
+12-05 15:04:04.195  4848  4848 E FlutterLoader: 	at com.android.internal.os.RuntimeInit$MethodAndArgsCaller.run(RuntimeInit.java:539)
+12-05 15:04:04.195  4848  4848 E FlutterLoader: 	at com.android.internal.os.ZygoteInit.main(ZygoteInit.java:858)
+12-05 15:04:04.195  4848  4848 E FlutterLoader: Caused by: com.getkeepsafe.relinker.MissingLibraryException: Could not find 'libflutter.so'. Looked for: [armeabi-v7a, armeabi], but only found: [arm64-v8a].
+12-05 15:04:04.195  4848  4848 E FlutterLoader: 	at com.getkeepsafe.relinker.ApkLibraryInstaller.installLibrary(ApkLibraryInstaller.java:175)
+12-05 15:04:04.195  4848  4848 E FlutterLoader: 	at com.getkeepsafe.relinker.ReLinkerInstance.loadLibraryInternal(ReLinkerInstance.java:180)
+12-05 15:04:04.195  4848  4848 E FlutterLoader: 	at com.getkeepsafe.relinker.ReLinkerInstance.loadLibrary(ReLinkerInstance.java:136)
+12-05 15:04:04.195  4848  4848 E FlutterLoader: 	at com.getkeepsafe.relinker.ReLinkerInstance.loadLibrary(ReLinkerInstance.java:92)
+12-05 15:04:04.195  4848  4848 E FlutterLoader: 	at io.flutter.embedding.engine.FlutterJNI.loadLibrary(FlutterJNI.java:148)
+12-05 15:04:04.195  4848  4848 E FlutterLoader: 	at io.flutter.embedding.engine.loader.FlutterLoader$1.call(FlutterLoader.java:198)
+12-05 15:04:04.195  4848  4848 E FlutterLoader: 	at io.flutter.embedding.engine.loader.FlutterLoader$1.call(FlutterLoader.java:191)
+12-05 15:04:04.195  4848  4848 E FlutterLoader: 	at java.util.concurrent.FutureTask.run(FutureTask.java:266)
+12-05 15:04:04.195  4848  4848 E FlutterLoader: 	at java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1167)
+12-05 15:04:04.195  4848  4848 E FlutterLoader: 	at java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:641)
+12-05 15:04:04.195  4848  4848 E FlutterLoader: 	at java.lang.Thread.run(Thread.java:764)
+12-05 15:04:04.197  4848  4848 D AndroidRuntime: Shutting down VM
+--------- beginning of crash
+12-05 15:04:04.208  4848  4848 E AndroidRuntime: FATAL EXCEPTION: main
+12-05 15:04:04.208  4848  4848 E AndroidRuntime: Process: org.localsend.localsend_app.debug, PID: 4848
+12-05 15:04:04.208  4848  4848 E AndroidRuntime: java.lang.RuntimeException: Unable to start activity ComponentInfo{org.localsend.localsend_app.debug/org.localsend.localsend_app.MainActivity}: java.lang.RuntimeException: java.util.concurrent.ExecutionException: com.getkeepsafe.relinker.MissingLibraryException: Could not find 'libflutter.so'. Looked for: [armeabi-v7a, armeabi], but only found: [arm64-v8a].
+12-05 15:04:04.208  4848  4848 E AndroidRuntime: 	at android.app.ActivityThread.performLaunchActivity(ActivityThread.java:2956)
+12-05 15:04:04.208  4848  4848 E AndroidRuntime: 	at android.app.ActivityThread.handleLaunchActivity(ActivityThread.java:3104)
+12-05 15:04:04.208  4848  4848 E AndroidRuntime: 	at android.app.servertransaction.LaunchActivityItem.execute(LaunchActivityItem.java:78)
+12-05 15:04:04.208  4848  4848 E AndroidRuntime: 	at android.app.servertransaction.TransactionExecutor.executeCallbacks(TransactionExecutor.java:108)
+12-05 15:04:04.208  4848  4848 E AndroidRuntime: 	at android.app.servertransaction.TransactionExecutor.execute(TransactionExecutor.java:68)
+12-05 15:04:04.208  4848  4848 E AndroidRuntime: 	at android.app.ActivityThread$H.handleMessage(ActivityThread.java:1829)
+12-05 15:04:04.208  4848  4848 E AndroidRuntime: 	at android.os.Handler.dispatchMessage(Handler.java:110)
+12-05 15:04:04.208  4848  4848 E AndroidRuntime: 	at android.os.Looper.loop(Looper.java:193)
+12-05 15:04:04.208  4848  4848 E AndroidRuntime: 	at android.app.ActivityThread.main(ActivityThread.java:6765)
+12-05 15:04:04.208  4848  4848 E AndroidRuntime: 	at java.lang.reflect.Method.invoke(Native Method)
+12-05 15:04:04.208  4848  4848 E AndroidRuntime: 	at com.android.internal.os.RuntimeInit$MethodAndArgsCaller.run(RuntimeInit.java:539)
+12-05 15:04:04.208  4848  4848 E AndroidRuntime: 	at com.android.internal.os.ZygoteInit.main(ZygoteInit.java:858)
+12-05 15:04:04.208  4848  4848 E AndroidRuntime: Caused by: java.lang.RuntimeException: java.util.concurrent.ExecutionException: com.getkeepsafe.relinker.MissingLibraryException: Could not find 'libflutter.so'. Looked for: [armeabi-v7a, armeabi], but only found: [arm64-v8a].
+12-05 15:04:04.208  4848  4848 E AndroidRuntime: 	at io.flutter.embedding.engine.loader.FlutterLoader.ensureInitializationComplete(FlutterLoader.java:472)
+12-05 15:04:04.208  4848  4848 E AndroidRuntime: 	at io.flutter.embedding.engine.FlutterEngineGroup.<init>(FlutterEngineGroup.java:63)
+12-05 15:04:04.208  4848  4848 E AndroidRuntime: 	at io.flutter.embedding.android.FlutterActivityAndFragmentDelegate.setUpFlutterEngine(FlutterActivityAndFragmentDelegate.java:336)
+12-05 15:04:04.208  4848  4848 E AndroidRuntime: 	at io.flutter.embedding.android.FlutterActivityAndFragmentDelegate.onAttach(FlutterActivityAndFragmentDelegate.java:197)
+12-05 15:04:04.208  4848  4848 E AndroidRuntime: 	at io.flutter.embedding.android.FlutterActivity.onCreate(FlutterActivity.java:645)
+12-05 15:04:04.208  4848  4848 E AndroidRuntime: 	at org.localsend.localsend_app.MainActivity.onCreate(MainActivity.kt:71)
+12-05 15:04:04.208  4848  4848 E AndroidRuntime: 	at android.app.Activity.performCreate(Activity.java:7136)
+12-05 15:04:04.208  4848  4848 E AndroidRuntime: 	at android.app.Activity.performCreate(Activity.java:7127)
+12-05 15:04:04.208  4848  4848 E AndroidRuntime: 	at android.app.Instrumentation.callActivityOnCreate(Instrumentation.java:1271)
+12-05 15:04:04.208  4848  4848 E AndroidRu

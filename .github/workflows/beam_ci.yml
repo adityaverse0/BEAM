@@ -133,10 +133,10 @@ jobs:
           version: ${{ steps.fvm.outputs.version }}
           channel: "stable"
 
-      - name: Setup Rust toolchain + Android ARM64 target
+      - name: Setup Rust toolchain + Android ARM64 & ARMv7 targets
         run: |
           rustup toolchain install --profile minimal
-          rustup target add aarch64-linux-android
+          rustup target add aarch64-linux-android armv7-linux-androideabi
 
       - name: Install cargo-ndk
         uses: taiki-e/install-action@v2
@@ -153,25 +153,34 @@ jobs:
           (cd app && flutter pub get)
           (cd packages/localsend_isolates/rust_builder/cargokit/build_tool && flutter pub get)
 
-      - name: Cross-compile beam_core for Android arm64-v8a
+      - name: Cross-compile beam_core for Android arm64-v8a and armeabi-v7a
         run: |
           mkdir -p app/android/app/src/main/jniLibs
           cargo ndk \
             -t arm64-v8a \
+            -t armeabi-v7a \
             --platform 24 \
             -o app/android/app/src/main/jniLibs \
             build -p beam_core --lib --release
-          ls -lh app/android/app/src/main/jniLibs/arm64-v8a/libbeam_core.so
+          ls -lh \
+            app/android/app/src/main/jniLibs/arm64-v8a/libbeam_core.so \
+            app/android/app/src/main/jniLibs/armeabi-v7a/libbeam_core.so
 
-      - name: Build Android ARM64 Debug APK
+      - name: Build Android Debug APK (arm64-v8a + armeabi-v7a)
         working-directory: app
-        run: flutter build apk --debug --target-platform android-arm64
+        run: flutter build apk --debug --target-platform android-arm64,android-arm
 
-      - name: Verify APK output
+      - name: Verify APK output and packaged native libraries
         run: |
           APK_PATH="app/build/app/outputs/flutter-apk/app-debug.apk"
           test -f "$APK_PATH"
           ls -lh "$APK_PATH"
+          unzip -l "$APK_PATH" | grep -E "lib/(arm64-v8a|armeabi-v7a)/lib(beam_core|flutter|rust_lib_localsend_app)\.so"
+          for abi in arm64-v8a armeabi-v7a; do
+            for lib in libbeam_core.so libflutter.so librust_lib_localsend_app.so; do
+              unzip -l "$APK_PATH" | grep -q "lib/${abi}/${lib}" || { echo "Missing lib/${abi}/${lib} in APK!"; exit 1; }
+            done
+          done
 
       - name: Upload Debug APK artifact
         uses: actions/upload-artifact@v4
