@@ -2,6 +2,11 @@ name: BEAM Dart Format Patch
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - beam-development
+    paths:
+      - .github/workflows/beam_dart_format_patch.yml
 
 jobs:
   format-patch:
