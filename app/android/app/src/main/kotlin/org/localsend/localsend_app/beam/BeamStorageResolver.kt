@@ -1,23 +1,36 @@
 package org.localsend.localsend_app.beam
 
+import android.Manifest
 import android.content.ContentValues
 import android.content.Context
+import android.content.pm.PackageManager
 import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.os.ParcelFileDescriptor
 import android.os.StatFs
+import android.provider.DocumentsContract
 import android.provider.MediaStore
 import android.util.Log
 import androidx.annotation.RequiresApi
+import androidx.core.content.ContextCompat
 import java.io.File
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * Resolves and finalizes writable save targets in `Download/BEAM/` using only a [Context],
- * with no `Activity` or SAF picker dependency for Android TV headless background receiving.
+ * Validation result for the configured BEAM save destination.
+ */
+data class BeamDestinationStatus(
+    val valid: Boolean,
+    val code: String,
+    val message: String? = null,
+)
+
+/**
+ * Resolves and finalizes writable save targets using either a user-selected SAF `content://`
+ * tree URI (with persisted read/write permissions) or the default `Download/BEAM/` target.
  */
 class BeamStorageResolver(
     context: Context,
@@ -26,8 +39,20 @@ class BeamStorageResolver(
     private val appContext = context.applicationContext
     private val pendingTargets = ConcurrentHashMap<String, PendingTarget>()
 
+    @Volatile
+    var destinationUri: String? = null
+
+    @Volatile
+    var lastError: String? = null
+        private set
+
     private sealed class PendingTarget(val sessionId: String) {
         class MediaStoreTarget(
+            sessionId: String,
+            val uri: Uri,
+        ) : PendingTarget(sessionId)
+
+        class SafTarget(
             sessionId: String,
             val uri: Uri,
         ) : PendingTarget(sessionId)
@@ -42,8 +67,87 @@ class BeamStorageResolver(
     }
 
     /**
-     * Verifies free space (`sizeBytes + headroom`), sanitizes [fileName], and opens an owned
-     * writable file descriptor (`>= 0`) for Rust, or returns `-1` on failure.
+     * Validates [candidateUri] (or default `Download/BEAM/` when null/blank) without
+     * falling back to an arbitrary directory.
+     */
+    fun validateDestination(candidateUri: String? = destinationUri): BeamDestinationStatus {
+        val trimmed = candidateUri?.trim()
+        if (trimmed.isNullOrEmpty()) {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+                val granted = ContextCompat.checkSelfPermission(
+                    appContext,
+                    Manifest.permission.WRITE_EXTERNAL_STORAGE,
+                ) == PackageManager.PERMISSION_GRANTED
+                if (!granted) {
+                    return BeamDestinationStatus(
+                        valid = false,
+                        code = "MISSING_STORAGE_PERMISSION",
+                        message = "Storage permission is required on Android 9 and below to save into Download/BEAM. Please grant storage permission or choose a folder.",
+                    )
+                }
+            }
+            return BeamDestinationStatus(valid = true, code = "VALID_DEFAULT")
+        }
+
+        if (!trimmed.startsWith("content://")) {
+            return BeamDestinationStatus(
+                valid = false,
+                code = "UNSUPPORTED_DESTINATION",
+                message = "Unsupported destination '$trimmed'. Please reselect a destination folder.",
+            )
+        }
+
+        val treeUri = runCatching { Uri.parse(trimmed) }.getOrNull()
+            ?: return BeamDestinationStatus(
+                valid = false,
+                code = "INVALID_URI",
+                message = "Invalid destination URI. Please reselect a destination folder.",
+            )
+
+        val resolver = appContext.contentResolver
+        val hasPersistedGrant = resolver.persistedUriPermissions.any { perm ->
+            perm.uri == treeUri && perm.isReadPermission && perm.isWritePermission
+        }
+        if (!hasPersistedGrant) {
+            return BeamDestinationStatus(
+                valid = false,
+                code = "PERMISSION_REVOKED",
+                message = "Folder permission was revoked or expired. Please reselect the destination folder.",
+            )
+        }
+
+        val accessible = runCatching {
+            val docId = DocumentsContract.getTreeDocumentId(treeUri)
+            val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
+            resolver.query(
+                docUri,
+                arrayOf(
+                    DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                    DocumentsContract.Document.COLUMN_MIME_TYPE,
+                ),
+                null,
+                null,
+                null,
+            )?.use { cursor ->
+                cursor.moveToFirst() &&
+                    cursor.getString(1) == DocumentsContract.Document.MIME_TYPE_DIR
+            } ?: false
+        }.getOrDefault(false)
+
+        if (!accessible) {
+            return BeamDestinationStatus(
+                valid = false,
+                code = "UNREACHABLE_DESTINATION",
+                message = "Selected destination folder is no longer accessible. Please reselect a folder.",
+            )
+        }
+
+        return BeamDestinationStatus(valid = true, code = "VALID_SAF_TREE")
+    }
+
+    /**
+     * Verifies destination validity and free space (`sizeBytes + headroom`), sanitizes [fileName],
+     * and opens an owned writable file descriptor (`>= 0`) for Rust, or returns `-1` on failure.
      */
     fun prepareSaveTarget(
         sessionId: String,
@@ -52,14 +156,29 @@ class BeamStorageResolver(
         mimeType: String,
         sizeBytes: Long,
     ): Int {
+        lastError = null
         if (sizeBytes < 0L) {
-            Log.w(TAG, "Rejecting negative file size ($sizeBytes) for $fileName")
+            val msg = "Rejecting negative file size ($sizeBytes) for $fileName"
+            lastError = msg
+            Log.w(TAG, msg)
+            return -1
+        }
+
+        val configured = destinationUri?.trim()
+        val validation = validateDestination(configured)
+        if (!validation.valid) {
+            lastError = validation.message ?: "Destination folder is invalid (${validation.code})"
+            Log.w(TAG, "Destination validation failed (${validation.code}): $lastError")
             return -1
         }
 
         val safeName = sanitizeFileName(fileName)
         val safeMime = mimeType.trim().ifEmpty { DEFAULT_MIME_TYPE }
         val key = targetKey(sessionId, fileId)
+
+        if (!configured.isNullOrEmpty()) {
+            return prepareSafTarget(key, sessionId, Uri.parse(configured), safeName, safeMime, sizeBytes)
+        }
 
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             prepareMediaStoreTarget(key, sessionId, safeName, safeMime, sizeBytes)
@@ -105,6 +224,55 @@ class BeamStorageResolver(
 
     fun hasActiveTargets(): Boolean = pendingTargets.isNotEmpty()
 
+    private fun prepareSafTarget(
+        key: String,
+        sessionId: String,
+        treeUri: Uri,
+        safeName: String,
+        safeMime: String,
+        sizeBytes: Long,
+    ): Int {
+        val probePath = appContext.getExternalFilesDir(null)?.absolutePath
+            ?: appContext.filesDir.absolutePath
+        if (!hasEnoughSpace(probePath, sizeBytes)) {
+            lastError = "Insufficient storage space for $safeName"
+            return -1
+        }
+
+        val resolver = appContext.contentResolver
+        val parentDocUri = try {
+            DocumentsContract.buildDocumentUriUsingTree(
+                treeUri,
+                DocumentsContract.getTreeDocumentId(treeUri),
+            )
+        } catch (e: Exception) {
+            lastError = "Invalid destination folder URI. Please reselect a folder."
+            Log.e(TAG, "Failed to build tree document URI for $treeUri", e)
+            return -1
+        }
+
+        val docUri = try {
+            DocumentsContract.createDocument(resolver, parentDocUri, safeMime, safeName)
+        } catch (e: Exception) {
+            lastError = "Cannot create file in selected destination folder. Please reselect a folder."
+            Log.e(TAG, "DocumentsContract.createDocument failed for $safeName in $treeUri", e)
+            null
+        } ?: return -1
+
+        return try {
+            val pfd = resolver.openFileDescriptor(docUri, "w")
+                ?: throw IllegalStateException("Null ParcelFileDescriptor for $docUri")
+            val fd = pfd.use { it.detachFd() }
+            pendingTargets[key] = PendingTarget.SafTarget(sessionId, docUri)
+            fd
+        } catch (e: Exception) {
+            lastError = "Cannot open writable file in selected destination folder."
+            Log.e(TAG, "Failed to open SAF FD for $docUri", e)
+            runCatching { DocumentsContract.deleteDocument(resolver, docUri) }
+            -1
+        }
+    }
+
     @RequiresApi(Build.VERSION_CODES.Q)
     private fun prepareMediaStoreTarget(
         key: String,
@@ -116,6 +284,7 @@ class BeamStorageResolver(
         val probePath = appContext.getExternalFilesDir(null)?.absolutePath
             ?: appContext.filesDir.absolutePath
         if (!hasEnoughSpace(probePath, sizeBytes)) {
+            lastError = "Insufficient storage space for $safeName"
             return -1
         }
 
@@ -130,9 +299,15 @@ class BeamStorageResolver(
         val uri = try {
             resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
         } catch (e: Exception) {
+            lastError = "Failed to create Download/BEAM entry for $safeName"
             Log.e(TAG, "Failed to insert MediaStore download for $safeName", e)
             null
-        } ?: return -1
+        } ?: run {
+            if (lastError == null) {
+                lastError = "MediaStore rejected Download/BEAM entry for $safeName"
+            }
+            return -1
+        }
 
         return try {
             val pfd = resolver.openFileDescriptor(uri, "w")
@@ -141,6 +316,7 @@ class BeamStorageResolver(
             pendingTargets[key] = PendingTarget.MediaStoreTarget(sessionId, uri)
             fd
         } catch (e: Exception) {
+            lastError = "Cannot open Download/BEAM file for $safeName"
             Log.e(TAG, "Failed to open MediaStore FD for $uri", e)
             runCatching { resolver.delete(uri, null, null) }
             -1
@@ -158,11 +334,13 @@ class BeamStorageResolver(
         val downloadsDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
         val beamDir = File(downloadsDir, BEAM_SUBDIR)
         if (!beamDir.exists() && !beamDir.mkdirs()) {
+            lastError = "Unable to create ${beamDir.absolutePath}. Check storage permission or choose another folder."
             Log.e(TAG, "Unable to create legacy destination directory: ${beamDir.absolutePath}")
             return -1
         }
 
         if (!hasEnoughSpace(beamDir.absolutePath, sizeBytes)) {
+            lastError = "Insufficient storage space for $safeName"
             return -1
         }
 
@@ -184,6 +362,7 @@ class BeamStorageResolver(
             )
             fd
         } catch (e: Exception) {
+            lastError = "Cannot write to ${beamDir.absolutePath}. Check storage permission or choose another folder."
             Log.e(TAG, "Failed to open legacy part file ${partFile.absolutePath}", e)
             runCatching { partFile.delete() }
             -1
@@ -206,6 +385,16 @@ class BeamStorageResolver(
                         }
                     } catch (e: Exception) {
                         Log.w(TAG, "Failed to finalize MediaStore URI ${target.uri} (success=$success)", e)
+                    }
+                }
+            }
+
+            is PendingTarget.SafTarget -> {
+                if (!success) {
+                    runCatching {
+                        DocumentsContract.deleteDocument(appContext.contentResolver, target.uri)
+                    }.onFailure { e ->
+                        Log.w(TAG, "Failed to delete incomplete SAF URI ${target.uri}", e)
                     }
                 }
             }

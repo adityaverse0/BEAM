@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:localsend_app/beam/beam_tv_setup_page.dart';
 import 'package:localsend_app/config/theme.dart';
 import 'package:localsend_app/gen/strings.g.dart';
 import 'package:localsend_app/model/persistence/color_mode.dart';
@@ -18,6 +19,7 @@ import 'package:localsend_app/util/native/device_info_helper.dart';
 import 'package:localsend_app/util/native/macos_channel.dart';
 import 'package:localsend_app/util/native/pick_directory_path.dart';
 import 'package:localsend_app/util/native/platform_check.dart';
+import 'package:localsend_app/util/ui/snackbar.dart';
 import 'package:localsend_app/widget/custom_dropdown_button.dart';
 import 'package:localsend_app/widget/dialogs/encryption_disabled_notice.dart';
 import 'package:localsend_app/widget/dialogs/pin_dialog.dart';
@@ -237,6 +239,8 @@ class SettingsTab extends StatelessWidget {
                           await ref.notifier(settingsProvider).setDestination(null);
                           if (defaultTargetPlatform == TargetPlatform.macOS) {
                             await removeExistingDestinationAccess();
+                          } else if (checkPlatform([TargetPlatform.android])) {
+                            await const BeamTvChannelBridge().setDestination(null);
                           }
                           return;
                         }
@@ -245,6 +249,12 @@ class SettingsTab extends StatelessWidget {
                         if (directory != null) {
                           if (defaultTargetPlatform == TargetPlatform.macOS) {
                             await persistDestinationFolderAccess(directory);
+                          } else if (checkPlatform([TargetPlatform.android])) {
+                            final validation = await const BeamTvChannelBridge().setDestination(directory);
+                            if (!validation.valid && context.mounted) {
+                              context.showSnackBar(validation.message ?? 'Selected folder is not accessible.');
+                              return;
+                            }
                           }
                           await ref.notifier(settingsProvider).setDestination(directory);
                         }

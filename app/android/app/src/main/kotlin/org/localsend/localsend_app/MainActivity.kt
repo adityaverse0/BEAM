@@ -41,6 +41,7 @@ private const val REQUEST_CODE_PICK_DIRECTORY_PATH = 2
 private const val REQUEST_CODE_PICK_FILE = 3
 private const val REQUEST_CODE_LOCAL_NETWORK = 4
 private const val REQUEST_CODE_POST_NOTIFICATIONS = 5
+private const val REQUEST_CODE_WRITE_EXTERNAL_STORAGE = 6
 
 // Not available as a constant in compileSdk 36.
 private const val PERMISSION_ACCESS_LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK"
@@ -50,6 +51,7 @@ class MainActivity : FlutterActivity() {
     private var pendingResult: MethodChannel.Result? = null
     private var pendingPermissionResult: MethodChannel.Result? = null
     private var pendingNotificationPermissionResult: MethodChannel.Result? = null
+    private var pendingStoragePermissionResult: MethodChannel.Result? = null
 
     private val beamShareHandler = BeamShareHandler()
     private val beamPairExecutor = Executors.newSingleThreadExecutor { r ->
@@ -218,7 +220,15 @@ class MainActivity : FlutterActivity() {
             "startTvReceiverService" -> {
                 val alias = call.argument<String>("alias")
                 val port = call.argument<Int>("port")
-                result.success(BeamTvReceiverService.start(this, alias = alias, port = port))
+                val destinationUri = call.argument<String>("destinationUri")
+                result.success(
+                    BeamTvReceiverService.start(
+                        this,
+                        alias = alias,
+                        port = port,
+                        destinationUri = destinationUri,
+                    )
+                )
             }
 
             "stopTvReceiverService" -> {
@@ -227,11 +237,17 @@ class MainActivity : FlutterActivity() {
             }
 
             "getTvServiceStatus" -> {
+                val destUri = BeamTvReceiverService.getDestinationUri(this)
+                val destStatus = BeamTvReceiverService.validateDestination(this, destUri)
                 result.success(
                     mapOf(
                         "running" to BeamTvReceiverService.isRunning(),
                         "alias" to Build.MODEL,
                         "port" to 53317,
+                        "destinationUri" to destUri,
+                        "destinationValid" to destStatus.valid,
+                        "destinationCode" to destStatus.code,
+                        "destinationError" to destStatus.message,
                     )
                 )
             }
@@ -268,6 +284,46 @@ class MainActivity : FlutterActivity() {
                         "notifications" to hasNotificationPermission(),
                         "batteryOptimization" to isIgnoringBatteryOptimizations(),
                         "overlay" to canDrawOverlays(),
+                        "storage" to hasLegacyStoragePermission(),
+                    )
+                )
+            }
+
+            "requestStoragePermission" -> {
+                if (hasLegacyStoragePermission() || Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    result.success(true)
+                } else {
+                    pendingStoragePermissionResult = result
+                    requestPermissions(
+                        arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE),
+                        REQUEST_CODE_WRITE_EXTERNAL_STORAGE,
+                    )
+                }
+            }
+
+            "setTvDestination" -> {
+                val uri = call.argument<String>("destinationUri")
+                val status = BeamTvReceiverService.setDestinationUri(this, uri)
+                result.success(
+                    mapOf(
+                        "valid" to status.valid,
+                        "code" to status.code,
+                        "message" to status.message,
+                        "destinationUri" to BeamTvReceiverService.getDestinationUri(this),
+                    )
+                )
+            }
+
+            "validateTvDestination" -> {
+                val uri = call.argument<String>("destinationUri")
+                    ?: BeamTvReceiverService.getDestinationUri(this)
+                val status = BeamTvReceiverService.validateDestination(this, uri)
+                result.success(
+                    mapOf(
+                        "valid" to status.valid,
+                        "code" to status.code,
+                        "message" to status.message,
+                        "destinationUri" to uri,
                     )
                 )
             }
@@ -340,6 +396,13 @@ class MainActivity : FlutterActivity() {
         return checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
     }
 
+    private fun hasLegacyStoragePermission(): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            return true
+        }
+        return checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
+    }
+
     private fun isIgnoringBatteryOptimizations(): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) {
             return true
@@ -401,6 +464,11 @@ class MainActivity : FlutterActivity() {
             REQUEST_CODE_POST_NOTIFICATIONS -> {
                 pendingNotificationPermissionResult?.success(grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED)
                 pendingNotificationPermissionResult = null
+            }
+
+            REQUEST_CODE_WRITE_EXTERNAL_STORAGE -> {
+                pendingStoragePermissionResult?.success(grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED)
+                pendingStoragePermissionResult = null
             }
         }
     }
@@ -571,7 +639,11 @@ class MainActivity : FlutterActivity() {
 
     private fun openDirectoryPicker(onlyPath: Boolean) {
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
-        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+        intent.addFlags(
+            Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+        )
         startActivityForResult(
             intent,
             if (onlyPath) REQUEST_CODE_PICK_DIRECTORY_PATH else REQUEST_CODE_PICK_DIRECTORY
@@ -626,10 +698,10 @@ class MainActivity : FlutterActivity() {
 
             REQUEST_CODE_PICK_DIRECTORY_PATH -> {
                 val uri: Uri? = data.data
-                val takeFlags: Int =
-                    data.flags and (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                val rawFlags = data.flags and (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                val takeFlags = if (rawFlags != 0) rawFlags else (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
                 if (uri != null) {
-                    contentResolver.takePersistableUriPermission(uri, takeFlags)
+                    runCatching { contentResolver.takePersistableUriPermission(uri, takeFlags) }
                     pendingResult?.success(uri.toString())
                     pendingResult = null
                 } else {

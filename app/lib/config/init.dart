@@ -239,7 +239,13 @@ Future<void> postInit(BuildContext context, Ref ref, bool appStart) async {
   if (isAndroidTv) {
     // Headless Kotlin BeamTvReceiverService owns the port/receiver on Android TV
     // so transfers keep running with zero FlutterEngine overhead in background.
-    tvServiceStarted = await const BeamTvChannelBridge().setReceiverRunning(true);
+    const tvBridge = BeamTvChannelBridge();
+    final configuredDest = ref.read(settingsProvider).destination;
+    await tvBridge.setDestination(configuredDest);
+    tvServiceStarted = await tvBridge.setReceiverRunning(
+      true,
+      destinationUri: configuredDest,
+    );
   }
 
   if (!tvServiceStarted) {

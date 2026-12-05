@@ -96,7 +96,9 @@ class BeamTvReceiverService : Service(), BeamReceiverCallback {
 
         val prefs = getPrefs(this)
         val minFree = prefs.getLong(PREF_MIN_FREE_SPACE_BYTES, BeamStorageResolver.DEFAULT_SAFETY_HEADROOM_BYTES)
-        storageResolver = BeamStorageResolver(this, minFree)
+        storageResolver = BeamStorageResolver(this, minFree).apply {
+            destinationUri = prefs.getString(PREF_DESTINATION_URI, null)
+        }
 
         val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
         wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "beam:tv_transfer").apply {
@@ -183,6 +185,18 @@ class BeamTvReceiverService : Service(), BeamReceiverCallback {
                 PREF_MIN_FREE_SPACE_BYTES,
                 intent.getLongExtra(EXTRA_MIN_FREE_SPACE_BYTES, BeamStorageResolver.DEFAULT_SAFETY_HEADROOM_BYTES),
             )
+            changed = true
+        }
+        if (intent.hasExtra(EXTRA_DESTINATION_URI)) {
+            val dest = intent.getStringExtra(EXTRA_DESTINATION_URI)?.takeIf { it.isNotBlank() }
+            if (dest == null) {
+                editor.remove(PREF_DESTINATION_URI)
+            } else {
+                editor.putString(PREF_DESTINATION_URI, dest)
+            }
+            if (::storageResolver.isInitialized) {
+                storageResolver.destinationUri = dest
+            }
             changed = true
         }
         if (changed) {
@@ -274,6 +288,11 @@ class BeamTvReceiverService : Service(), BeamReceiverCallback {
         )
         if (fd >= 0) {
             acquireTransferLock(transferKey(sessionId, fileId))
+        } else {
+            onError(
+                "STORAGE_TARGET_REJECTED",
+                storageResolver.lastError ?: "Android storage resolver rejected save target",
+            )
         }
         return fd
     }
@@ -586,6 +605,7 @@ class BeamTvReceiverService : Service(), BeamReceiverCallback {
         private const val PREF_PORT = "port"
         private const val PREF_MAX_FILE_SIZE_BYTES = "max_file_size_bytes"
         private const val PREF_MIN_FREE_SPACE_BYTES = "min_free_space_bytes"
+        private const val PREF_DESTINATION_URI = "destination_uri"
 
         private const val ACTION_START = "org.localsend.localsend_app.beam.ACTION_START"
         private const val ACTION_STOP = "org.localsend.localsend_app.beam.ACTION_STOP"
@@ -593,6 +613,7 @@ class BeamTvReceiverService : Service(), BeamReceiverCallback {
         private const val EXTRA_PORT = "port"
         private const val EXTRA_MAX_FILE_SIZE_BYTES = "max_file_size_bytes"
         private const val EXTRA_MIN_FREE_SPACE_BYTES = "min_free_space_bytes"
+        private const val EXTRA_DESTINATION_URI = "destination_uri"
 
         const val CHANNEL_ID_SERVICE = "beam_tv_receiver"
         const val CHANNEL_ID_ALERTS = "beam_tv_alerts"
@@ -626,6 +647,33 @@ class BeamTvReceiverService : Service(), BeamReceiverCallback {
 
         fun setAutoStartEnabled(context: Context, enabled: Boolean) {
             getPrefs(context).edit().putBoolean(PREF_AUTO_START, enabled).apply()
+        }
+
+        fun getDestinationUri(context: Context): String? =
+            getPrefs(context).getString(PREF_DESTINATION_URI, null)?.takeIf { it.isNotBlank() }
+
+        fun setDestinationUri(context: Context, uri: String?): BeamDestinationStatus {
+            val cleaned = uri?.trim()?.takeIf { it.isNotEmpty() }
+            val editor = getPrefs(context).edit()
+            if (cleaned == null) {
+                editor.remove(PREF_DESTINATION_URI)
+            } else {
+                editor.putString(PREF_DESTINATION_URI, cleaned)
+            }
+            editor.apply()
+
+            activeInstance?.let { instance ->
+                if (instance::storageResolver.isInitialized) {
+                    instance.storageResolver.destinationUri = cleaned
+                }
+            }
+            return validateDestination(context, cleaned)
+        }
+
+        fun validateDestination(context: Context, candidateUri: String? = getDestinationUri(context)): BeamDestinationStatus {
+            val activeResolver = activeInstance?.takeIf { it::storageResolver.isInitialized }?.storageResolver
+            val resolver = activeResolver ?: BeamStorageResolver(context.applicationContext)
+            return resolver.validateDestination(candidateUri)
         }
 
         internal fun canPostNotifications(context: Context): Boolean {
@@ -697,6 +745,7 @@ class BeamTvReceiverService : Service(), BeamReceiverCallback {
             port: Int? = null,
             maxFileSizeBytes: Long? = null,
             minFreeSpaceBytes: Long? = null,
+            destinationUri: String? = null,
         ): Boolean {
             val appCtx = context.applicationContext
             val intent = Intent(appCtx, BeamTvReceiverService::class.java).apply {
@@ -705,6 +754,7 @@ class BeamTvReceiverService : Service(), BeamReceiverCallback {
                 port?.let { putExtra(EXTRA_PORT, it) }
                 maxFileSizeBytes?.let { putExtra(EXTRA_MAX_FILE_SIZE_BYTES, it) }
                 minFreeSpaceBytes?.let { putExtra(EXTRA_MIN_FREE_SPACE_BYTES, it) }
+                destinationUri?.let { putExtra(EXTRA_DESTINATION_URI, it) }
             }
             return try {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {

@@ -11,6 +11,7 @@ import 'package:localsend_app/provider/local_ip_provider.dart';
 import 'package:localsend_app/provider/network/server/server_provider.dart';
 import 'package:localsend_app/provider/security_provider.dart';
 import 'package:localsend_app/provider/settings_provider.dart';
+import 'package:localsend_app/util/native/pick_directory_path.dart';
 import 'package:localsend_app/util/native/platform_check.dart';
 import 'package:localsend_app/util/ui/snackbar.dart';
 import 'package:permission_handler/permission_handler.dart';
@@ -87,6 +88,33 @@ class BeamPairedPeerInfo {
   }
 }
 
+/// Result of validating or updating the TV save destination.
+class BeamDestinationValidation {
+  final bool valid;
+  final String code;
+  final String? message;
+  final String? destinationUri;
+
+  const BeamDestinationValidation({
+    required this.valid,
+    required this.code,
+    this.message,
+    this.destinationUri,
+  });
+
+  factory BeamDestinationValidation.fromMap(Map<dynamic, dynamic>? map) {
+    if (map == null) {
+      return const BeamDestinationValidation(valid: true, code: 'VALID_DEFAULT');
+    }
+    return BeamDestinationValidation(
+      valid: map['valid'] as bool? ?? false,
+      code: (map['code'] ?? 'UNKNOWN').toString(),
+      message: map['message']?.toString(),
+      destinationUri: map['destinationUri']?.toString(),
+    );
+  }
+}
+
 /// Live TV receiver service and Android TV permission state.
 class BeamTvStatusSnapshot {
   final bool serviceRunning;
@@ -95,6 +123,10 @@ class BeamTvStatusSnapshot {
   final bool notificationsGranted;
   final bool batteryOptimizationExempt;
   final bool overlayGranted;
+  final bool storageGranted;
+  final String? destinationUri;
+  final bool destinationValid;
+  final String? destinationError;
 
   const BeamTvStatusSnapshot({
     required this.serviceRunning,
@@ -103,6 +135,10 @@ class BeamTvStatusSnapshot {
     required this.notificationsGranted,
     required this.batteryOptimizationExempt,
     required this.overlayGranted,
+    this.storageGranted = true,
+    this.destinationUri,
+    this.destinationValid = true,
+    this.destinationError,
   });
 }
 
@@ -144,6 +180,10 @@ class BeamTvChannelBridge {
     bool? notifications;
     bool? battery;
     bool? overlay;
+    bool? storage;
+    String? destinationUri;
+    bool destinationValid = true;
+    String? destinationError;
 
     if (_isAndroid) {
       try {
@@ -153,6 +193,9 @@ class BeamTvChannelBridge {
           serviceRunning = statusMap['running'] as bool? ?? serviceRunning;
           alias = statusMap['alias'] as String?;
           port = (statusMap['port'] as num?)?.toInt();
+          destinationUri = statusMap['destinationUri'] as String?;
+          destinationValid = statusMap['destinationValid'] as bool? ?? true;
+          destinationError = statusMap['destinationError'] as String?;
         }
       } on MissingPluginException {
         // Fallback to Flutter server state.
@@ -166,6 +209,7 @@ class BeamTvChannelBridge {
           notifications = permsMap['notifications'] as bool?;
           battery = permsMap['batteryOptimization'] as bool?;
           overlay = permsMap['overlay'] as bool?;
+          storage = permsMap['storage'] as bool?;
         }
       } on MissingPluginException {
         // Fallback to permission_handler below.
@@ -183,15 +227,20 @@ class BeamTvChannelBridge {
       notificationsGranted: notifications ?? true,
       batteryOptimizationExempt: battery ?? false,
       overlayGranted: overlay ?? false,
+      storageGranted: storage ?? true,
+      destinationUri: destinationUri,
+      destinationValid: destinationValid,
+      destinationError: destinationError,
     );
   }
 
-  Future<bool> setReceiverRunning(bool running) async {
+  Future<bool> setReceiverRunning(bool running, {String? destinationUri}) async {
     if (!_isAndroid) return running;
     try {
       if (running) {
         return await _beamChannel.invokeMethod<bool>(
               'startTvReceiverService',
+              destinationUri != null ? {'destinationUri': destinationUri} : null,
             ) ??
             true;
       } else {
@@ -293,6 +342,62 @@ class BeamTvChannelBridge {
     final status = await Permission.systemAlertWindow.request();
     if (!status.isGranted) {
       await SystemSettings.app();
+    }
+  }
+
+  Future<bool> requestStoragePermission() async {
+    if (!_isAndroid) return true;
+    try {
+      return await _beamChannel.invokeMethod<bool>('requestStoragePermission') ?? false;
+    } on MissingPluginException {
+      final status = await Permission.storage.request();
+      return status.isGranted;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<BeamDestinationValidation> setDestination(String? destinationUri) async {
+    if (!_isAndroid) {
+      return const BeamDestinationValidation(valid: true, code: 'VALID_DEFAULT');
+    }
+    try {
+      final raw = await _beamChannel.invokeMethod<Map<dynamic, dynamic>>(
+        'setTvDestination',
+        {'destinationUri': destinationUri},
+      );
+      return BeamDestinationValidation.fromMap(raw);
+    } on MissingPluginException {
+      return const BeamDestinationValidation(valid: true, code: 'VALID_DEFAULT');
+    } catch (e) {
+      return BeamDestinationValidation(
+        valid: false,
+        code: 'CHANNEL_ERROR',
+        message: e.toString(),
+        destinationUri: destinationUri,
+      );
+    }
+  }
+
+  Future<BeamDestinationValidation> validateDestination([String? destinationUri]) async {
+    if (!_isAndroid) {
+      return const BeamDestinationValidation(valid: true, code: 'VALID_DEFAULT');
+    }
+    try {
+      final raw = await _beamChannel.invokeMethod<Map<dynamic, dynamic>>(
+        'validateTvDestination',
+        destinationUri != null ? {'destinationUri': destinationUri} : null,
+      );
+      return BeamDestinationValidation.fromMap(raw);
+    } on MissingPluginException {
+      return const BeamDestinationValidation(valid: true, code: 'VALID_DEFAULT');
+    } catch (e) {
+      return BeamDestinationValidation(
+        valid: false,
+        code: 'CHANNEL_ERROR',
+        message: e.toString(),
+        destinationUri: destinationUri,
+      );
     }
   }
 }
@@ -414,13 +519,45 @@ class _BeamTvSetupPageState extends State<BeamTvSetupPage>
     setState(() => _togglingService = true);
     try {
       final next = !_status.serviceRunning;
-      await widget.bridge.setReceiverRunning(next);
+      final dest = ref.read(settingsProvider).destination;
+      await widget.bridge.setReceiverRunning(next, destinationUri: dest);
       await _refreshStatusAndPeers();
     } finally {
       if (mounted) {
         setState(() => _togglingService = false);
       }
     }
+  }
+
+  Future<void> _reselectDestinationFolder() async {
+    try {
+      final directory = await pickDirectoryPath();
+      if (directory == null) return;
+      final validation = await widget.bridge.setDestination(directory);
+      if (validation.valid) {
+        await ref.notifier(settingsProvider).setDestination(directory);
+      } else if (mounted) {
+        context.showSnackBar(
+          validation.message ?? 'Selected folder is not writable.',
+        );
+      }
+      await _refreshStatusAndPeers();
+    } catch (e) {
+      if (mounted) {
+        context.showSnackBar('Could not select folder: $e');
+      }
+    }
+  }
+
+  Future<void> _resetDestinationFolder() async {
+    await ref.notifier(settingsProvider).setDestination(null);
+    final validation = await widget.bridge.setDestination(null);
+    if (!validation.valid && mounted) {
+      context.showSnackBar(
+        validation.message ?? 'Default folder requires storage permission.',
+      );
+    }
+    await _refreshStatusAndPeers();
   }
 
   Future<void> _confirmRevokePeer(BeamPairedPeerInfo peer) async {
@@ -834,6 +971,45 @@ class _BeamTvSetupPageState extends State<BeamTvSetupPage>
               await widget.bridge.requestBatteryExemption();
               await _refreshStatusAndPeers();
             },
+          ),
+          const SizedBox(height: 10),
+          _TvPermissionRow(
+            icon: Icons.folder_outlined,
+            title: 'Storage Access',
+            subtitle: _status.destinationValid
+                ? (_status.destinationUri ?? 'Saving to Download/BEAM (default)')
+                : (_status.destinationError ?? 'Destination folder is not accessible.'),
+            granted: _status.storageGranted && _status.destinationValid,
+            grantedLabel: _status.destinationUri != null ? 'Folder Ready' : 'Granted',
+            pendingLabel: _status.storageGranted ? 'Fix Folder' : 'Allow',
+            onTap: () async {
+              if (!_status.storageGranted) {
+                await widget.bridge.requestStoragePermission();
+              } else {
+                await _reselectDestinationFolder();
+              }
+              await _refreshStatusAndPeers();
+            },
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: _TvFocusableButton(
+                  onPressed: _reselectDestinationFolder,
+                  icon: Icons.drive_folder_upload_outlined,
+                  label: _status.destinationUri != null ? 'Change Folder' : 'Choose Folder',
+                ),
+              ),
+              if (_status.destinationUri != null) ...[
+                const SizedBox(width: 10),
+                _TvFocusableButton(
+                  onPressed: _resetDestinationFolder,
+                  icon: Icons.restore_rounded,
+                  label: 'Use Default',
+                ),
+              ],
+            ],
           ),
           const SizedBox(height: 10),
           _TvPermissionRow(
