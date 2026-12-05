@@ -135,7 +135,9 @@ class BeamTvChannelBridge {
     } catch (_) {}
   }
 
-  Future<BeamTvStatusSnapshot> fetchStatus({required bool fallbackServerRunning}) async {
+  Future<BeamTvStatusSnapshot> fetchStatus({
+    required bool fallbackServerRunning,
+  }) async {
     bool serviceRunning = fallbackServerRunning;
     String? alias;
     int? port;
@@ -145,7 +147,8 @@ class BeamTvChannelBridge {
 
     if (_isAndroid) {
       try {
-        final statusMap = await _beamChannel.invokeMethod<Map<dynamic, dynamic>>('getTvServiceStatus');
+        final statusMap = await _beamChannel
+            .invokeMethod<Map<dynamic, dynamic>>('getTvServiceStatus');
         if (statusMap != null) {
           serviceRunning = statusMap['running'] as bool? ?? serviceRunning;
           alias = statusMap['alias'] as String?;
@@ -156,7 +159,9 @@ class BeamTvChannelBridge {
       } catch (_) {}
 
       try {
-        final permsMap = await _beamChannel.invokeMethod<Map<dynamic, dynamic>>('getTvPermissions');
+        final permsMap = await _beamChannel.invokeMethod<Map<dynamic, dynamic>>(
+          'getTvPermissions',
+        );
         if (permsMap != null) {
           notifications = permsMap['notifications'] as bool?;
           battery = permsMap['batteryOptimization'] as bool?;
@@ -185,7 +190,10 @@ class BeamTvChannelBridge {
     if (!_isAndroid) return running;
     try {
       if (running) {
-        return await _beamChannel.invokeMethod<bool>('startTvReceiverService') ?? true;
+        return await _beamChannel.invokeMethod<bool>(
+              'startTvReceiverService',
+            ) ??
+            true;
       } else {
         await _beamChannel.invokeMethod<void>('stopTvReceiverService');
         return false;
@@ -212,13 +220,17 @@ class BeamTvChannelBridge {
         return const [];
       }
 
-      return list.whereType<Map<dynamic, dynamic>>().map((entry) {
-        return BeamPairedPeerInfo(
-          fingerprint: (entry['fingerprint'] ?? '').toString(),
-          alias: (entry['alias'] ?? 'Paired Phone').toString(),
-          subtitle: entry['pairedAt']?.toString(),
-        );
-      }).where((p) => p.fingerprint.isNotEmpty).toList();
+      return list
+          .whereType<Map<dynamic, dynamic>>()
+          .map((entry) {
+            return BeamPairedPeerInfo(
+              fingerprint: (entry['fingerprint'] ?? '').toString(),
+              alias: (entry['alias'] ?? 'Paired Phone').toString(),
+              subtitle: entry['pairedAt']?.toString(),
+            );
+          })
+          .where((p) => p.fingerprint.isNotEmpty)
+          .toList();
     } on MissingPluginException {
       return null;
     } catch (_) {
@@ -257,7 +269,9 @@ class BeamTvChannelBridge {
   Future<void> requestBatteryExemption() async {
     if (!_isAndroid) return;
     try {
-      await _beamChannel.invokeMethod<bool>('requestBatteryOptimizationExemption');
+      await _beamChannel.invokeMethod<bool>(
+        'requestBatteryOptimizationExemption',
+      );
       return;
     } on MissingPluginException {
       // Fallback via permission_handler.
@@ -287,16 +301,14 @@ class BeamTvChannelBridge {
 class BeamTvSetupPage extends StatefulWidget {
   final BeamTvChannelBridge bridge;
 
-  const BeamTvSetupPage({
-    super.key,
-    this.bridge = const BeamTvChannelBridge(),
-  });
+  const BeamTvSetupPage({super.key, this.bridge = const BeamTvChannelBridge()});
 
   @override
   State<BeamTvSetupPage> createState() => _BeamTvSetupPageState();
 }
 
-class _BeamTvSetupPageState extends State<BeamTvSetupPage> with Refena, WidgetsBindingObserver {
+class _BeamTvSetupPageState extends State<BeamTvSetupPage>
+    with Refena, WidgetsBindingObserver {
   BeamTvPairingSession? _pairingSession;
   int _remainingSeconds = 0;
   Timer? _ttlTimer;
@@ -346,7 +358,9 @@ class _BeamTvSetupPageState extends State<BeamTvSetupPage> with Refena, WidgetsB
 
   Future<void> _refreshStatusAndPeers() async {
     final serverRunning = ref.read(serverProvider) != null;
-    final status = await widget.bridge.fetchStatus(fallbackServerRunning: serverRunning);
+    final status = await widget.bridge.fetchStatus(
+      fallbackServerRunning: serverRunning,
+    );
     final peers = await widget.bridge.fetchPairedPeers();
     if (!mounted) return;
     setState(() {
@@ -415,7 +429,9 @@ class _BeamTvSetupPageState extends State<BeamTvSetupPage> with Refena, WidgetsB
       builder: (dialogContext) {
         return AlertDialog(
           title: const Text('Revoke paired phone?'),
-          content: Text('"${peer.alias}" will no longer be able to beam files without re-pairing.'),
+          content: Text(
+            '"${peer.alias}" will no longer be able to beam files without re-pairing.',
+          ),
           actions: [
             TextButton(
               autofocus: true,
@@ -437,11 +453,19 @@ class _BeamTvSetupPageState extends State<BeamTvSetupPage> with Refena, WidgetsB
 
     if (confirmed != true || !mounted) return;
 
-    final revokedNative = await widget.bridge.revokePairedPeer(peer.fingerprint);
-    await ref.redux(favoritesProvider).dispatchAsync(RemoveFavoriteAction(deviceFingerprint: peer.fingerprint));
+    final revokedNative = await widget.bridge.revokePairedPeer(
+      peer.fingerprint,
+    );
+    await ref
+        .redux(favoritesProvider)
+        .dispatchAsync(
+          RemoveFavoriteAction(deviceFingerprint: peer.fingerprint),
+        );
     await _refreshStatusAndPeers();
     if (mounted) {
-      context.showSnackBar(revokedNative ? 'Revoked ${peer.alias}' : 'Removed ${peer.alias}');
+      context.showSnackBar(
+        revokedNative ? 'Revoked ${peer.alias}' : 'Removed ${peer.alias}',
+      );
     }
   }
 
@@ -452,7 +476,8 @@ class _BeamTvSetupPageState extends State<BeamTvSetupPage> with Refena, WidgetsB
     required bool https,
     required String fingerprint,
   }) {
-    if (_pairingSession?.qrData != null && _pairingSession!.qrData!.isNotEmpty) {
+    if (_pairingSession?.qrData != null &&
+        _pairingSession!.qrData!.isNotEmpty) {
       return _pairingSession!.qrData!;
     }
     return Uri(
@@ -480,7 +505,9 @@ class _BeamTvSetupPageState extends State<BeamTvSetupPage> with Refena, WidgetsB
     final settings = ref.watch(settingsProvider);
     final serverState = ref.watch(serverProvider);
     final localIps = ref.watch(localIpProvider.select((s) => s.localIps));
-    final fingerprint = ref.watch(securityProvider.select((s) => s.certificateHash));
+    final fingerprint = ref.watch(
+      securityProvider.select((s) => s.certificateHash),
+    );
     final favorites = ref.watch(favoritesProvider);
 
     final alias = _status.alias ?? serverState?.alias ?? settings.alias;
@@ -489,7 +516,8 @@ class _BeamTvSetupPageState extends State<BeamTvSetupPage> with Refena, WidgetsB
     final primaryIp = localIps.firstOrNull;
     final isRunning = _status.serviceRunning || serverState != null;
 
-    final peers = _nativePeers ??
+    final peers =
+        _nativePeers ??
         favorites
             .map(
               (f) => BeamPairedPeerInfo(
@@ -526,7 +554,13 @@ class _BeamTvSetupPageState extends State<BeamTvSetupPage> with Refena, WidgetsB
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      _buildHeader(context, alias: alias, ip: primaryIp, port: port, isRunning: isRunning),
+                      _buildHeader(
+                        context,
+                        alias: alias,
+                        ip: primaryIp,
+                        port: port,
+                        isRunning: isRunning,
+                      ),
                       const SizedBox(height: 24),
                       if (isWide)
                         Row(
@@ -534,7 +568,12 @@ class _BeamTvSetupPageState extends State<BeamTvSetupPage> with Refena, WidgetsB
                           children: [
                             Expanded(
                               flex: 5,
-                              child: _buildPairingCard(context, qrData: qrData, ip: primaryIp, port: port),
+                              child: _buildPairingCard(
+                                context,
+                                qrData: qrData,
+                                ip: primaryIp,
+                                port: port,
+                              ),
                             ),
                             const SizedBox(width: 24),
                             Expanded(
@@ -551,7 +590,12 @@ class _BeamTvSetupPageState extends State<BeamTvSetupPage> with Refena, WidgetsB
                           ],
                         )
                       else ...[
-                        _buildPairingCard(context, qrData: qrData, ip: primaryIp, port: port),
+                        _buildPairingCard(
+                          context,
+                          qrData: qrData,
+                          ip: primaryIp,
+                          port: port,
+                        ),
                         const SizedBox(height: 20),
                         _buildPermissionsSection(context),
                         const SizedBox(height: 20),
@@ -575,8 +619,12 @@ class _BeamTvSetupPageState extends State<BeamTvSetupPage> with Refena, WidgetsB
     required int port,
     required bool isRunning,
   }) {
-    final statusColor = isRunning ? BeamColors.statusOnline : BeamColors.statusStandby;
-    final addressText = ip != null ? '$ip:$port' : 'Waiting for network · :$port';
+    final statusColor = isRunning
+        ? BeamColors.statusOnline
+        : BeamColors.statusStandby;
+    final addressText = ip != null
+        ? '$ip:$port'
+        : 'Waiting for network · :$port';
 
     return Container(
       decoration: BeamTheme.cardDecoration(context),
@@ -599,7 +647,11 @@ class _BeamTvSetupPageState extends State<BeamTvSetupPage> with Refena, WidgetsB
               color: Theme.of(context).colorScheme.primaryContainer,
               borderRadius: BorderRadius.circular(12),
             ),
-            child: Icon(Icons.tv_rounded, size: 24, color: Theme.of(context).colorScheme.onPrimaryContainer),
+            child: Icon(
+              Icons.tv_rounded,
+              size: 24,
+              color: Theme.of(context).colorScheme.onPrimaryContainer,
+            ),
           ),
           const SizedBox(width: 14),
           Expanded(
@@ -610,7 +662,9 @@ class _BeamTvSetupPageState extends State<BeamTvSetupPage> with Refena, WidgetsB
                   'BEAM TV Setup · $alias',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700),
+                  style: Theme.of(
+                    context,
+                  ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700),
                 ),
                 const SizedBox(height: 4),
                 Row(
@@ -618,7 +672,10 @@ class _BeamTvSetupPageState extends State<BeamTvSetupPage> with Refena, WidgetsB
                     Container(
                       width: 9,
                       height: 9,
-                      decoration: BoxDecoration(color: statusColor, shape: BoxShape.circle),
+                      decoration: BoxDecoration(
+                        color: statusColor,
+                        shape: BoxShape.circle,
+                      ),
                     ),
                     const SizedBox(width: 8),
                     Expanded(
@@ -640,7 +697,9 @@ class _BeamTvSetupPageState extends State<BeamTvSetupPage> with Refena, WidgetsB
           const SizedBox(width: 12),
           _TvFocusableButton(
             onPressed: _togglingService ? null : _toggleService,
-            icon: isRunning ? Icons.pause_circle_outline_rounded : Icons.play_circle_outline_rounded,
+            icon: isRunning
+                ? Icons.pause_circle_outline_rounded
+                : Icons.play_circle_outline_rounded,
             label: isRunning ? 'Pause' : 'Start Receiver',
             outlined: isRunning,
           ),
@@ -670,7 +729,9 @@ class _BeamTvSetupPageState extends State<BeamTvSetupPage> with Refena, WidgetsB
             alignment: Alignment.centerLeft,
             child: Text(
               'Pair a Phone',
-              style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w600),
+              style: Theme.of(
+                context,
+              ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w600),
             ),
           ),
           const SizedBox(height: 6),
@@ -744,7 +805,9 @@ class _BeamTvSetupPageState extends State<BeamTvSetupPage> with Refena, WidgetsB
         children: [
           Text(
             'TV Background Permissions',
-            style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600),
+            style: Theme.of(
+              context,
+            ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600),
           ),
           const SizedBox(height: 12),
           _TvPermissionRow(
@@ -776,7 +839,8 @@ class _BeamTvSetupPageState extends State<BeamTvSetupPage> with Refena, WidgetsB
           _TvPermissionRow(
             icon: Icons.picture_in_picture_alt_outlined,
             title: 'Floating Bubble Overlay (Optional)',
-            subtitle: 'Shows a subtle top-right pill during playback without stealing focus.',
+            subtitle:
+                'Shows a subtle top-right pill during playback without stealing focus.',
             granted: _status.overlayGranted,
             grantedLabel: 'Enabled',
             pendingLabel: 'Optional',
@@ -791,7 +855,10 @@ class _BeamTvSetupPageState extends State<BeamTvSetupPage> with Refena, WidgetsB
     );
   }
 
-  Widget _buildPairedPhonesSection(BuildContext context, List<BeamPairedPeerInfo> peers) {
+  Widget _buildPairedPhonesSection(
+    BuildContext context,
+    List<BeamPairedPeerInfo> peers,
+  ) {
     return Container(
       decoration: BeamTheme.cardDecoration(context),
       padding: const EdgeInsets.all(20),
@@ -865,10 +932,14 @@ class _TvFocusableButtonState extends State<_TvFocusableButton> {
         ? OutlinedButton.icon(
             autofocus: widget.autofocus,
             onFocusChange: (focused) => setState(() => _focused = focused),
-            onPressed: widget.onPressed == null ? null : () => unawaited(Future.value(widget.onPressed!())),
+            onPressed: widget.onPressed == null
+                ? null
+                : () => unawaited(Future.value(widget.onPressed!())),
             style: OutlinedButton.styleFrom(
               side: BorderSide(
-                color: _focused ? BeamColors.tealBright : Theme.of(context).colorScheme.outlineVariant,
+                color: _focused
+                    ? BeamColors.tealBright
+                    : Theme.of(context).colorScheme.outlineVariant,
                 width: _focused ? 2.5 : 1,
               ),
             ),
@@ -878,9 +949,13 @@ class _TvFocusableButtonState extends State<_TvFocusableButton> {
         : FilledButton.icon(
             autofocus: widget.autofocus,
             onFocusChange: (focused) => setState(() => _focused = focused),
-            onPressed: widget.onPressed == null ? null : () => unawaited(Future.value(widget.onPressed!())),
+            onPressed: widget.onPressed == null
+                ? null
+                : () => unawaited(Future.value(widget.onPressed!())),
             style: FilledButton.styleFrom(
-              side: _focused ? const BorderSide(color: BeamColors.tealBright, width: 2.5) : BorderSide.none,
+              side: _focused
+                  ? const BorderSide(color: BeamColors.tealBright, width: 2.5)
+                  : BorderSide.none,
             ),
             icon: Icon(widget.icon, size: 18),
             label: Text(widget.label),
@@ -926,7 +1001,9 @@ class _TvPermissionRowState extends State<_TvPermissionRow> {
   Widget build(BuildContext context) {
     final badgeColor = widget.granted
         ? BeamColors.statusOnline
-        : (widget.optional ? Theme.of(context).colorScheme.onSurfaceVariant : BeamColors.statusStandby);
+        : (widget.optional
+              ? Theme.of(context).colorScheme.onSurfaceVariant
+              : BeamColors.statusStandby);
 
     return InkWell(
       borderRadius: BorderRadius.circular(12),
@@ -939,21 +1016,36 @@ class _TvPermissionRowState extends State<_TvPermissionRow> {
           borderRadius: BorderRadius.circular(12),
           color: _focused
               ? BeamColors.tealBright.withValues(alpha: 0.10)
-              : Theme.of(context).colorScheme.surfaceContainerHighest.withValues(alpha: 0.4),
+              : Theme.of(
+                  context,
+                ).colorScheme.surfaceContainerHighest.withValues(alpha: 0.4),
           border: Border.all(
-            color: _focused ? BeamColors.tealBright : Theme.of(context).colorScheme.outlineVariant,
+            color: _focused
+                ? BeamColors.tealBright
+                : Theme.of(context).colorScheme.outlineVariant,
             width: _focused ? 2.5 : 1,
           ),
         ),
         child: Row(
           children: [
-            Icon(widget.icon, size: 24, color: widget.granted ? BeamColors.tealBright : Theme.of(context).colorScheme.onSurface),
+            Icon(
+              widget.icon,
+              size: 24,
+              color: widget.granted
+                  ? BeamColors.tealBright
+                  : Theme.of(context).colorScheme.onSurface,
+            ),
             const SizedBox(width: 14),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(widget.title, style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600)),
+                  Text(
+                    widget.title,
+                    style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
                   const SizedBox(height: 2),
                   Text(
                     widget.subtitle,
@@ -991,10 +1083,7 @@ class _TvPairedPeerTile extends StatelessWidget {
   final BeamPairedPeerInfo peer;
   final Future<void> Function() onRevoke;
 
-  const _TvPairedPeerTile({
-    required this.peer,
-    required this.onRevoke,
-  });
+  const _TvPairedPeerTile({required this.peer, required this.onRevoke});
 
   @override
   Widget build(BuildContext context) {
@@ -1006,7 +1095,9 @@ class _TvPairedPeerTile extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(12),
-        color: Theme.of(context).colorScheme.surfaceContainerHighest.withValues(alpha: 0.4),
+        color: Theme.of(
+          context,
+        ).colorScheme.surfaceContainerHighest.withValues(alpha: 0.4),
         border: Border.all(color: Theme.of(context).colorScheme.outlineVariant),
       ),
       child: Row(
@@ -1017,7 +1108,12 @@ class _TvPairedPeerTile extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(peer.alias, style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600)),
+                Text(
+                  peer.alias,
+                  style: Theme.of(
+                    context,
+                  ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600),
+                ),
                 Text(
                   subtitle,
                   style: Theme.of(context).textTheme.bodySmall?.copyWith(

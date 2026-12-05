@@ -29,7 +29,9 @@ abstract final class BeamTheme {
   static const double controlRadius = 10.0;
   static const double pillRadius = 999.0;
 
-  static const List<FontFeature> tabularFigures = [FontFeature.tabularFigures()];
+  static const List<FontFeature> tabularFigures = [
+    FontFeature.tabularFigures(),
+  ];
 
   static ColorScheme lightColorScheme() {
     return ColorScheme.fromSeed(
@@ -67,11 +69,15 @@ abstract final class BeamTheme {
   static ThemeData applyBeamTokens(ThemeData base, {bool isTv = false}) {
     final isDark = base.brightness == Brightness.dark;
     final scheme = isDark ? darkColorScheme() : lightColorScheme();
-    final borderColor = isDark ? BeamColors.slateDarkBorder : BeamColors.slateLightBorder;
+    final borderColor = isDark
+        ? BeamColors.slateDarkBorder
+        : BeamColors.slateLightBorder;
 
     return base.copyWith(
       colorScheme: scheme,
-      scaffoldBackgroundColor: isDark ? BeamColors.slateDarkBg : BeamColors.slateLightBg,
+      scaffoldBackgroundColor: isDark
+          ? BeamColors.slateDarkBg
+          : BeamColors.slateLightBg,
       cardTheme: CardThemeData(
         color: scheme.surface,
         elevation: 0,
@@ -85,30 +91,50 @@ abstract final class BeamTheme {
         style: FilledButton.styleFrom(
           backgroundColor: scheme.primary,
           foregroundColor: scheme.onPrimary,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(controlRadius)),
-          padding: EdgeInsets.symmetric(horizontal: isTv ? 24 : 18, vertical: isTv ? 14 : 12),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(controlRadius),
+          ),
+          padding: EdgeInsets.symmetric(
+            horizontal: isTv ? 24 : 18,
+            vertical: isTv ? 14 : 12,
+          ),
         ),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(controlRadius)),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(controlRadius),
+          ),
           side: BorderSide(color: borderColor),
-          padding: EdgeInsets.symmetric(horizontal: isTv ? 20 : 16, vertical: isTv ? 12 : 10),
+          padding: EdgeInsets.symmetric(
+            horizontal: isTv ? 20 : 16,
+            vertical: isTv ? 12 : 10,
+          ),
         ),
       ),
       focusColor: BeamColors.tealBright.withValues(alpha: isTv ? 0.20 : 0.12),
     );
   }
 
-  static BoxDecoration cardDecoration(BuildContext context, {bool focused = false}) {
+  static BoxDecoration cardDecoration(
+    BuildContext context, {
+    bool focused = false,
+  }) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final surface = isDark ? BeamColors.slateDarkSurface : BeamColors.slateLightSurface;
+    final surface = isDark
+        ? BeamColors.slateDarkSurface
+        : BeamColors.slateLightSurface;
     final border = focused
         ? BeamColors.tealBright
         : (isDark ? BeamColors.slateDarkBorder : BeamColors.slateLightBorder);
 
     return BoxDecoration(
-      color: focused ? Color.alphaBlend(BeamColors.tealBright.withValues(alpha: 0.08), surface) : surface,
+      color: focused
+          ? Color.alphaBlend(
+              BeamColors.tealBright.withValues(alpha: 0.08),
+              surface,
+            )
+          : surface,
       borderRadius: BorderRadius.circular(cardRadius),
       border: Border.all(color: border, width: focused ? 2.5 : 1.0),
     );

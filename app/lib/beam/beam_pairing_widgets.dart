@@ -24,7 +24,8 @@ import 'package:localsend_isolates/util/rust.dart';
 import 'package:refena_flutter/refena_flutter.dart';
 
 /// Optional Phase 3 pairing hook when `beam_core` handles code-verified pairing.
-typedef BeamPairWithCodeCallback = Future<Device?> Function(String code, String? ip, int? port);
+typedef BeamPairWithCodeCallback =
+    Future<Device?> Function(String code, String? ip, int? port);
 
 /// Parsed payload from a TV pairing QR (`beam://pair?...` or JSON) or manual 6-digit code.
 class BeamPairingPayload {
@@ -75,11 +76,15 @@ class BeamPairingPayload {
       final params = uri.queryParameters;
       return BeamPairingPayload(
         code: params['code'],
-        ip: params['ip'] ?? (uri.host.isNotEmpty && uri.host != 'pair' ? uri.host : null),
+        ip:
+            params['ip'] ??
+            (uri.host.isNotEmpty && uri.host != 'pair' ? uri.host : null),
         port: int.tryParse(params['port'] ?? ''),
         fingerprint: params['fp'] ?? params['fingerprint'],
         alias: params['alias'],
-        https: params['https'] == null ? null : params['https'] == 'true' || params['https'] == '1',
+        https: params['https'] == null
+            ? null
+            : params['https'] == 'true' || params['https'] == '1',
       );
     }
 
@@ -102,7 +107,8 @@ class BeamPairedTvHeroCard extends StatefulWidget {
   State<BeamPairedTvHeroCard> createState() => _BeamPairedTvHeroCardState();
 }
 
-class _BeamPairedTvHeroCardState extends State<BeamPairedTvHeroCard> with Refena {
+class _BeamPairedTvHeroCardState extends State<BeamPairedTvHeroCard>
+    with Refena {
   String? _selectedFavoriteId;
   bool _beaming = false;
 
@@ -136,10 +142,7 @@ class _BeamPairedTvHeroCardState extends State<BeamPairedTvHeroCard> with Refena
     if (files.isEmpty) {
       widget.onBeforePickFiles?.call();
       await ref.global.dispatchAsync(
-        PickFileAction(
-          option: FilePickerOption.file,
-          context: context,
-        ),
+        PickFileAction(option: FilePickerOption.file, context: context),
       );
       if (!mounted) return;
       files = ref.read(selectedSendingFilesProvider);
@@ -159,17 +162,15 @@ class _BeamPairedTvHeroCardState extends State<BeamPairedTvHeroCard> with Refena
 
       if (!mounted) return;
       if (device == null) {
-        context.showSnackBar('${tv.alias} is offline. Check that TV and phone share Wi-Fi.');
+        context.showSnackBar(
+          '${tv.alias} is offline. Check that TV and phone share Wi-Fi.',
+        );
         return;
       }
 
       await ref
           .notifier(sendProvider)
-          .startSession(
-            target: device,
-            files: files,
-            background: false,
-          );
+          .startSession(target: device, files: files, background: false);
     } finally {
       if (mounted) {
         setState(() => _beaming = false);
@@ -181,7 +182,9 @@ class _BeamPairedTvHeroCardState extends State<BeamPairedTvHeroCard> with Refena
   Widget build(BuildContext context) {
     final favorites = ref.watch(favoritesProvider);
     final nearbyDevices = ref.watch(nearbyDevicesProvider).allDevices;
-    final selectedFilesCount = ref.watch(selectedSendingFilesProvider.select((list) => list.length));
+    final selectedFilesCount = ref.watch(
+      selectedSendingFilesProvider.select((list) => list.length),
+    );
 
     if (favorites.isEmpty) {
       return Container(
@@ -196,7 +199,10 @@ class _BeamPairedTvHeroCardState extends State<BeamPairedTvHeroCard> with Refena
                 color: Theme.of(context).colorScheme.primaryContainer,
                 borderRadius: BorderRadius.circular(12),
               ),
-              child: Icon(Icons.tv_rounded, color: Theme.of(context).colorScheme.onPrimaryContainer),
+              child: Icon(
+                Icons.tv_rounded,
+                color: Theme.of(context).colorScheme.onPrimaryContainer,
+              ),
             ),
             const SizedBox(width: 14),
             Expanded(
@@ -205,7 +211,9 @@ class _BeamPairedTvHeroCardState extends State<BeamPairedTvHeroCard> with Refena
                 children: [
                   Text(
                     'Pair your Android TV',
-                    style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600),
+                    style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                   const SizedBox(height: 2),
                   Text(
@@ -220,7 +228,10 @@ class _BeamPairedTvHeroCardState extends State<BeamPairedTvHeroCard> with Refena
             const SizedBox(width: 12),
             FilledButton.icon(
               onPressed: () async {
-                await showBeamPairTvDialog(context, onPairWithCode: widget.onPairWithCode);
+                await showBeamPairTvDialog(
+                  context,
+                  onPairWithCode: widget.onPairWithCode,
+                );
               },
               icon: const Icon(Icons.qr_code_2_rounded, size: 18),
               label: const Text('Pair TV'),
@@ -230,9 +241,13 @@ class _BeamPairedTvHeroCardState extends State<BeamPairedTvHeroCard> with Refena
       );
     }
 
-    final activeTv = favorites.firstWhereOrNull((d) => d.id == _selectedFavoriteId) ?? favorites.first;
+    final activeTv =
+        favorites.firstWhereOrNull((d) => d.id == _selectedFavoriteId) ??
+        favorites.first;
     final isOnline = nearbyDevices.containsKey(activeTv.fingerprint);
-    final statusColor = isOnline ? BeamColors.statusOnline : BeamColors.statusStandby;
+    final statusColor = isOnline
+        ? BeamColors.statusOnline
+        : BeamColors.statusStandby;
 
     return Container(
       decoration: BeamTheme.cardDecoration(context),
@@ -254,7 +269,8 @@ class _BeamPairedTvHeroCardState extends State<BeamPairedTvHeroCard> with Refena
                   return ChoiceChip(
                     label: Text(tv.alias),
                     selected: selected,
-                    onSelected: (_) => setState(() => _selectedFavoriteId = tv.id),
+                    onSelected: (_) =>
+                        setState(() => _selectedFavoriteId = tv.id),
                     visualDensity: VisualDensity.compact,
                   );
                 },
@@ -271,7 +287,10 @@ class _BeamPairedTvHeroCardState extends State<BeamPairedTvHeroCard> with Refena
                   color: Theme.of(context).colorScheme.primaryContainer,
                   borderRadius: BorderRadius.circular(12),
                 ),
-                child: Icon(Icons.tv_rounded, color: Theme.of(context).colorScheme.onPrimaryContainer),
+                child: Icon(
+                  Icons.tv_rounded,
+                  color: Theme.of(context).colorScheme.onPrimaryContainer,
+                ),
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -282,7 +301,9 @@ class _BeamPairedTvHeroCardState extends State<BeamPairedTvHeroCard> with Refena
                       activeTv.alias,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600),
+                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                     const SizedBox(height: 3),
                     Row(
@@ -290,17 +311,25 @@ class _BeamPairedTvHeroCardState extends State<BeamPairedTvHeroCard> with Refena
                         Container(
                           width: 8,
                           height: 8,
-                          decoration: BoxDecoration(color: statusColor, shape: BoxShape.circle),
+                          decoration: BoxDecoration(
+                            color: statusColor,
+                            shape: BoxShape.circle,
+                          ),
                         ),
                         const SizedBox(width: 6),
                         Text(
-                          isOnline ? 'Online · ${activeTv.ip}' : 'Standby · ${activeTv.ip}',
+                          isOnline
+                              ? 'Online · ${activeTv.ip}'
+                              : 'Standby · ${activeTv.ip}',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                            color: Theme.of(context).colorScheme.onSurfaceVariant,
-                            fontFeatures: BeamTheme.tabularFigures,
-                          ),
+                          style: Theme.of(context).textTheme.bodySmall
+                              ?.copyWith(
+                                color: Theme.of(
+                                  context,
+                                ).colorScheme.onSurfaceVariant,
+                                fontFeatures: BeamTheme.tabularFigures,
+                              ),
                         ),
                       ],
                     ),
@@ -311,7 +340,10 @@ class _BeamPairedTvHeroCardState extends State<BeamPairedTvHeroCard> with Refena
                 tooltip: 'Paired TV options',
                 onSelected: (value) async {
                   if (value == 'pair') {
-                    await showBeamPairTvDialog(context, onPairWithCode: widget.onPairWithCode);
+                    await showBeamPairTvDialog(
+                      context,
+                      onPairWithCode: widget.onPairWithCode,
+                    );
                   } else if (value == 'revoke') {
                     await showBeamRevokePairingDialog(context, activeTv);
                   }
@@ -331,8 +363,14 @@ class _BeamPairedTvHeroCardState extends State<BeamPairedTvHeroCard> with Refena
                     child: ListTile(
                       dense: true,
                       contentPadding: EdgeInsets.zero,
-                      leading: Icon(Icons.link_off_rounded, color: BeamColors.statusError),
-                      title: Text('Revoke pairing', style: TextStyle(color: BeamColors.statusError)),
+                      leading: Icon(
+                        Icons.link_off_rounded,
+                        color: BeamColors.statusError,
+                      ),
+                      title: Text(
+                        'Revoke pairing',
+                        style: TextStyle(color: BeamColors.statusError),
+                      ),
                     ),
                   ),
                 ],
@@ -344,7 +382,9 @@ class _BeamPairedTvHeroCardState extends State<BeamPairedTvHeroCard> with Refena
             children: [
               Expanded(
                 child: FilledButton.icon(
-                  onPressed: _beaming ? null : () async => _onBeamFiles(activeTv),
+                  onPressed: _beaming
+                      ? null
+                      : () async => _onBeamFiles(activeTv),
                   icon: _beaming
                       ? const SizedBox(
                           width: 16,
@@ -355,13 +395,20 @@ class _BeamPairedTvHeroCardState extends State<BeamPairedTvHeroCard> with Refena
                   label: Text(
                     _beaming
                         ? 'Connecting...'
-                        : (selectedFilesCount > 0 ? 'Beam $selectedFilesCount File${selectedFilesCount == 1 ? '' : 's'}' : 'Beam Files'),
+                        : (selectedFilesCount > 0
+                              ? 'Beam $selectedFilesCount File${selectedFilesCount == 1 ? '' : 's'}'
+                              : 'Beam Files'),
                   ),
                 ),
               ),
               const SizedBox(width: 10),
               OutlinedButton.icon(
-                onPressed: _beaming ? null : () async => showBeamPairTvDialog(context, onPairWithCode: widget.onPairWithCode),
+                onPressed: _beaming
+                    ? null
+                    : () async => showBeamPairTvDialog(
+                        context,
+                        onPairWithCode: widget.onPairWithCode,
+                      ),
                 icon: const Icon(Icons.qr_code_scanner_rounded, size: 18),
                 label: const Text('Pair TV'),
               ),
@@ -385,13 +432,18 @@ Future<FavoriteDevice?> showBeamPairTvDialog(
 }
 
 /// Opens a confirmation dialog to revoke pairing for [tv] and syncs Android Direct Share shortcuts.
-Future<bool> showBeamRevokePairingDialog(BuildContext context, FavoriteDevice tv) async {
+Future<bool> showBeamRevokePairingDialog(
+  BuildContext context,
+  FavoriteDevice tv,
+) async {
   final confirmed = await showDialog<bool>(
     context: context,
     builder: (dialogContext) {
       return AlertDialog(
         title: const Text('Revoke pairing?'),
-        content: Text('Remove "${tv.alias}" from paired TVs and Direct Share shortcuts? You can pair it again anytime.'),
+        content: Text(
+          'Remove "${tv.alias}" from paired TVs and Direct Share shortcuts? You can pair it again anytime.',
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(dialogContext).pop(false),
@@ -411,7 +463,9 @@ Future<bool> showBeamRevokePairingDialog(BuildContext context, FavoriteDevice tv
   );
 
   if (confirmed == true && context.mounted) {
-    final updated = await context.ref.redux(favoritesProvider).dispatchAsync(RemoveFavoriteAction(deviceFingerprint: tv.fingerprint));
+    final updated = await context.ref
+        .redux(favoritesProvider)
+        .dispatchAsync(RemoveFavoriteAction(deviceFingerprint: tv.fingerprint));
     await BeamShareBridge.instance.syncDirectShareShortcuts(updated);
     return true;
   }
@@ -467,7 +521,9 @@ class _BeamPairTvDialogState extends State<BeamPairTvDialog> with Refena {
           ? BeamPairingPayload.tryParse(_qrInputController.text)
           : BeamPairingPayload(
               code: _codeController.text.trim(),
-              ip: _ipController.text.trim().isEmpty ? null : _ipController.text.trim(),
+              ip: _ipController.text.trim().isEmpty
+                  ? null
+                  : _ipController.text.trim(),
             );
 
       final code = parsed?.code?.trim() ?? '';
@@ -477,7 +533,9 @@ class _BeamPairTvDialogState extends State<BeamPairTvDialog> with Refena {
       if (code.length != 6 && (ip == null || ip.isEmpty)) {
         setState(() {
           _pairing = false;
-          _error = _useQrText ? 'Enter a valid BEAM pairing link or JSON payload.' : 'Enter the 6-digit code shown on your TV.';
+          _error = _useQrText
+              ? 'Enter a valid BEAM pairing link or JSON payload.'
+              : 'Enter the 6-digit code shown on your TV.';
         });
         return;
       }
@@ -520,7 +578,8 @@ class _BeamPairTvDialogState extends State<BeamPairTvDialog> with Refena {
             if (!mounted) return;
             setState(() {
               _pairing = false;
-              _error = (pairResult['error'] ?? 'Pairing rejected by TV.').toString();
+              _error = (pairResult['error'] ?? 'Pairing rejected by TV.')
+                  .toString();
             });
             return;
           }
@@ -551,21 +610,31 @@ class _BeamPairTvDialogState extends State<BeamPairTvDialog> with Refena {
         fingerprint: device.fingerprint,
         ip: device.ip ?? ip ?? '',
         port: device.port,
-        alias: (parsed?.alias?.isNotEmpty == true) ? parsed!.alias! : device.alias,
+        alias: (parsed?.alias?.isNotEmpty == true)
+            ? parsed!.alias!
+            : device.alias,
       );
 
-      final existing = ref.read(favoritesProvider).firstWhereOrNull((f) => f.fingerprint == favorite.fingerprint);
+      final existing = ref
+          .read(favoritesProvider)
+          .firstWhereOrNull((f) => f.fingerprint == favorite.fingerprint);
       final List<FavoriteDevice> updated;
       if (existing != null) {
         updated = await ref
             .redux(favoritesProvider)
             .dispatchAsync(
               UpdateFavoriteAction(
-                existing.copyWith(ip: favorite.ip, port: favorite.port, alias: favorite.alias),
+                existing.copyWith(
+                  ip: favorite.ip,
+                  port: favorite.port,
+                  alias: favorite.alias,
+                ),
               ),
             );
       } else {
-        updated = await ref.redux(favoritesProvider).dispatchAsync(AddFavoriteAction(favorite));
+        updated = await ref
+            .redux(favoritesProvider)
+            .dispatchAsync(AddFavoriteAction(favorite));
       }
 
       await BeamShareBridge.instance.syncDirectShareShortcuts(updated);
@@ -589,7 +658,9 @@ class _BeamPairTvDialogState extends State<BeamPairTvDialog> with Refena {
   }) async {
     final nearby = ref.read(nearbyDevicesProvider).allDevices.values.toList();
     if (expectedFingerprint != null && expectedFingerprint.isNotEmpty) {
-      final matched = nearby.firstWhereOrNull((d) => d.fingerprint == expectedFingerprint);
+      final matched = nearby.firstWhereOrNull(
+        (d) => d.fingerprint == expectedFingerprint,
+      );
       if (matched != null) return matched;
     }
 
@@ -603,7 +674,8 @@ class _BeamPairTvDialogState extends State<BeamPairTvDialog> with Refena {
 
     for (final candidate in candidates) {
       try {
-        final client = (expectedFingerprint != null && expectedFingerprint.isNotEmpty)
+        final client =
+            (expectedFingerprint != null && expectedFingerprint.isNotEmpty)
             ? ref.read(httpProvider).pinnedTo(expectedFingerprint)
             : ref.read(httpProvider).discovery;
         final response = await client.register(
@@ -617,7 +689,9 @@ class _BeamPairTvDialogState extends State<BeamPairTvDialog> with Refena {
           candidate.port,
           candidate.https,
         );
-        if (expectedFingerprint == null || expectedFingerprint.isEmpty || device.fingerprint == expectedFingerprint) {
+        if (expectedFingerprint == null ||
+            expectedFingerprint.isEmpty ||
+            device.fingerprint == expectedFingerprint) {
           return device;
         }
       } catch (_) {
@@ -629,7 +703,12 @@ class _BeamPairTvDialogState extends State<BeamPairTvDialog> with Refena {
 
   @override
   Widget build(BuildContext context) {
-    final nearbyDevices = ref.watch(nearbyDevicesProvider).allDevices.values.where((d) => d.ip != null).toList();
+    final nearbyDevices = ref
+        .watch(nearbyDevicesProvider)
+        .allDevices
+        .values
+        .where((d) => d.ip != null)
+        .toList();
 
     return AlertDialog(
       title: const Text('Pair Android TV'),
@@ -642,8 +721,16 @@ class _BeamPairTvDialogState extends State<BeamPairTvDialog> with Refena {
             children: [
               SegmentedButton<bool>(
                 segments: const [
-                  ButtonSegment(value: false, icon: Icon(Icons.pin_outlined, size: 18), label: Text('6-Digit Code')),
-                  ButtonSegment(value: true, icon: Icon(Icons.qr_code_2_rounded, size: 18), label: Text('QR Link')),
+                  ButtonSegment(
+                    value: false,
+                    icon: Icon(Icons.pin_outlined, size: 18),
+                    label: Text('6-Digit Code'),
+                  ),
+                  ButtonSegment(
+                    value: true,
+                    icon: Icon(Icons.qr_code_2_rounded, size: 18),
+                    label: Text('QR Link'),
+                  ),
                 ],
                 selected: {_useQrText},
                 onSelectionChanged: _pairing
@@ -724,7 +811,9 @@ class _BeamPairTvDialogState extends State<BeamPairTvDialog> with Refena {
                       onPressed: _pairing
                           ? null
                           : () async {
-                              final data = await Clipboard.getData(Clipboard.kTextPlain);
+                              final data = await Clipboard.getData(
+                                Clipboard.kTextPlain,
+                              );
                               if (data?.text != null && mounted) {
                                 _qrInputController.text = data!.text!;
                               }
@@ -737,7 +826,9 @@ class _BeamPairTvDialogState extends State<BeamPairTvDialog> with Refena {
                 const SizedBox(height: 12),
                 Text(
                   _error!,
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(color: BeamColors.statusError),
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: BeamColors.statusError,
+                  ),
                 ),
               ],
             ],
@@ -752,7 +843,11 @@ class _BeamPairTvDialogState extends State<BeamPairTvDialog> with Refena {
         FilledButton(
           onPressed: _pairing ? null : () => unawaited(_submit()),
           child: _pairing
-              ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+              ? const SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
               : const Text('Pair TV'),
         ),
       ],
