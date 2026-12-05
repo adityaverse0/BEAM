@@ -1,0 +1,51 @@
+name: BEAM Dart Format Patch
+
+on:
+  workflow_dispatch:
+
+jobs:
+  format-patch:
+    name: Generate Dart Format Patch
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout beam-development
+        uses: actions/checkout@v6
+        with:
+          ref: beam-development
+
+      - name: Setup Flutter 3.41.9
+        uses: flutter-actions/setup-flutter@v4
+        with:
+          version: "3.41.9"
+          channel: "stable"
+
+      - name: Format affected BEAM Dart files
+        working-directory: app
+        run: |
+          dart format \
+            lib/beam/beam_pairing_widgets.dart \
+            lib/beam/beam_theme.dart \
+            lib/beam/beam_tv_setup_page.dart
+          dart format --output=none --set-exit-if-changed \
+            lib/beam/beam_pairing_widgets.dart \
+            lib/beam/beam_theme.dart \
+            lib/beam/beam_tv_setup_page.dart
+
+      - name: Generate git diff patch
+        run: |
+          git diff -- \
+            app/lib/beam/beam_pairing_widgets.dart \
+            app/lib/beam/beam_theme.dart \
+            app/lib/beam/beam_tv_setup_page.dart > beam-dart-format.patch
+          test -s beam-dart-format.patch
+          git diff --stat -- \
+            app/lib/beam/beam_pairing_widgets.dart \
+            app/lib/beam/beam_theme.dart \
+            app/lib/beam/beam_tv_setup_page.dart
+
+      - name: Upload beam-dart-format-patch artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: beam-dart-format-patch
+          path: beam-dart-format.patch
+          retention-days: 7
