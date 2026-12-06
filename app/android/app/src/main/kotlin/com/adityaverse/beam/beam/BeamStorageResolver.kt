@@ -1,4 +1,4 @@
-package org.localsend.localsend_app.beam
+package com.adityaverse.beam.beam
 
 import android.Manifest
 import android.content.ContentValues

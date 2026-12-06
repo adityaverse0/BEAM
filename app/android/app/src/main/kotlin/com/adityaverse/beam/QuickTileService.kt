@@ -1,4 +1,4 @@
-package org.localsend.localsend_app
+package com.adityaverse.beam
 
 import android.annotation.SuppressLint
 import android.app.ActivityManager

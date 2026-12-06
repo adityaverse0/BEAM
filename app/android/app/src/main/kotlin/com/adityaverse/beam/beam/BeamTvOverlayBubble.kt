@@ -1,4 +1,4 @@
-package org.localsend.localsend_app.beam
+package com.adityaverse.beam.beam
 
 import android.Manifest
 import android.app.NotificationChannel
@@ -24,7 +24,7 @@ import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.core.app.NotificationCompat
-import org.localsend.localsend_app.R
+import com.adityaverse.beam.R
 import java.util.Locale
 
 /**
@@ -209,6 +209,10 @@ class BeamTvOverlayBubble(context: Context) : BeamTvBubblePresenter {
                 gravity = Gravity.TOP or Gravity.END
                 x = dpToPx(OVERSCAN_END_DP)
                 y = dpToPx(OVERSCAN_TOP_DP)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && wm.isCrossWindowBlurEnabled) {
+                    flags = flags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND
+                    blurBehindRadius = dpToPx(16)
+                }
             }
 
             view.alpha = 0f

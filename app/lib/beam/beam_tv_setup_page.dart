@@ -19,7 +19,7 @@ import 'package:pretty_qr_code/pretty_qr_code.dart';
 import 'package:refena_flutter/refena_flutter.dart';
 import 'package:system_settings_2/system_settings_2.dart';
 
-const _beamChannel = MethodChannel('org.localsend.localsend_app/beam');
+const _beamChannel = MethodChannel('com.adityaverse.beam/beam');
 
 /// Snapshot of an active TV pairing session returned by `enableTvPairing`.
 class BeamTvPairingSession {

@@ -9,7 +9,7 @@ import 'package:localsend_app/model/persistence/favorite_device.dart';
 import 'package:localsend_isolates/util/file_path_helper.dart';
 import 'package:logging/logging.dart';
 
-const _beamChannel = MethodChannel('org.localsend.localsend_app/beam');
+const _beamChannel = MethodChannel('com.adityaverse.beam/beam');
 final _logger = Logger('BeamShareBridge');
 
 /// Metadata for a single file received from an Android share intent.
@@ -95,7 +95,7 @@ class BeamSharePayload {
   }
 }
 
-/// Dart interface for the `org.localsend.localsend_app/beam` platform channel.
+/// Dart interface for the `com.adityaverse.beam/beam` platform channel.
 class BeamShareBridge {
   BeamShareBridge._();
 

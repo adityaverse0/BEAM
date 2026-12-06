@@ -1,4 +1,4 @@
-package org.localsend.localsend_app.beam
+package com.adityaverse.beam.beam
 
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -9,7 +9,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.PowerManager
 import android.util.Log
-import org.localsend.localsend_app.MainActivity
+import com.adityaverse.beam.MainActivity
 
 /**
  * Starts [BeamTvReceiverService] on Android TV boot or app update when permitted by OS

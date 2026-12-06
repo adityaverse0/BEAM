@@ -26,6 +26,7 @@ abstract final class BeamColors {
 /// BEAM Material 3 theme helpers compatible with `app/lib/config/theme.dart`.
 abstract final class BeamTheme {
   static const double cardRadius = 14.0;
+  static const double glassRadius = 20.0;
   static const double controlRadius = 10.0;
   static const double pillRadius = 999.0;
 
@@ -137,6 +138,41 @@ abstract final class BeamTheme {
           : surface,
       borderRadius: BorderRadius.circular(cardRadius),
       border: Border.all(color: border, width: focused ? 2.5 : 1.0),
+    );
+  }
+
+  /// Frosted-glass panel decoration with dark translucent Slate, luminous teal hairline border, and subtle glow.
+  static BoxDecoration glassDecoration({
+    double radius = glassRadius,
+    Color? borderColor,
+    double borderWidth = 1.0,
+    bool glow = true,
+  }) {
+    final effectiveBorder = borderColor ?? BeamColors.tealAccent.withValues(alpha: 0.45);
+    return BoxDecoration(
+      gradient: const LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: [
+          Color(0xD90F172A),
+          Color(0xE6131E29),
+        ],
+      ),
+      borderRadius: BorderRadius.circular(radius),
+      border: Border.all(color: effectiveBorder, width: borderWidth),
+      boxShadow: [
+        BoxShadow(
+          color: Colors.black.withValues(alpha: 0.48),
+          blurRadius: 28,
+          offset: const Offset(0, 12),
+        ),
+        if (glow)
+          BoxShadow(
+            color: BeamColors.tealAccent.withValues(alpha: 0.16),
+            blurRadius: 24,
+            spreadRadius: -4,
+          ),
+      ],
     );
   }
 }

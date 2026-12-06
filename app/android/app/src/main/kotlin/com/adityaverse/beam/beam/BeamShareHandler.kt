@@ -1,4 +1,4 @@
-package org.localsend.localsend_app.beam
+package com.adityaverse.beam.beam
 
 import android.content.ContentResolver
 import android.content.Context
@@ -14,8 +14,8 @@ import androidx.core.content.IntentCompat
 import androidx.core.content.pm.ShortcutInfoCompat
 import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.graphics.drawable.IconCompat
-import org.localsend.localsend_app.MainActivity
-import org.localsend.localsend_app.R
+import com.adityaverse.beam.MainActivity
+import com.adityaverse.beam.R
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -399,6 +399,6 @@ class BeamShareHandler {
     companion object {
         private const val TAG = "BeamShareHandler"
         private const val MAX_SHORTCUTS = 4
-        const val SHARE_TARGET_CATEGORY = "org.localsend.localsend_app.beam.SHARE_TARGET"
+        const val SHARE_TARGET_CATEGORY = "com.adityaverse.beam.beam.SHARE_TARGET"
     }
 }

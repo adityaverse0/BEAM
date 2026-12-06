@@ -199,7 +199,7 @@ unsafe fn receiver_from_handle<'a>(handle: jlong) -> Option<&'a BeamReceiver> {
 }
 
 #[no_mangle]
-pub extern "system" fn Java_org_localsend_localsend_1app_beam_BeamNativeBridge_nativeStartReceiver<
+pub extern "system" fn Java_com_adityaverse_beam_beam_BeamNativeBridge_nativeStartReceiver<
     'caller,
 >(
     mut unowned_env: EnvUnowned<'caller>,
@@ -246,7 +246,7 @@ pub extern "system" fn Java_org_localsend_localsend_1app_beam_BeamNativeBridge_n
 }
 
 #[no_mangle]
-pub extern "system" fn Java_org_localsend_localsend_1app_beam_BeamNativeBridge_nativeStopReceiver<
+pub extern "system" fn Java_com_adityaverse_beam_beam_BeamNativeBridge_nativeStopReceiver<
     'caller,
 >(
     mut unowned_env: EnvUnowned<'caller>,
@@ -267,7 +267,7 @@ pub extern "system" fn Java_org_localsend_localsend_1app_beam_BeamNativeBridge_n
 }
 
 #[no_mangle]
-pub extern "system" fn Java_org_localsend_localsend_1app_beam_BeamNativeBridge_nativeEnablePairing<
+pub extern "system" fn Java_com_adityaverse_beam_beam_BeamNativeBridge_nativeEnablePairing<
     'caller,
 >(
     mut unowned_env: EnvUnowned<'caller>,
@@ -289,7 +289,7 @@ pub extern "system" fn Java_org_localsend_localsend_1app_beam_BeamNativeBridge_n
 }
 
 #[no_mangle]
-pub extern "system" fn Java_org_localsend_localsend_1app_beam_BeamNativeBridge_nativeDisablePairing<
+pub extern "system" fn Java_com_adityaverse_beam_beam_BeamNativeBridge_nativeDisablePairing<
     'caller,
 >(
     mut unowned_env: EnvUnowned<'caller>,
@@ -307,7 +307,7 @@ pub extern "system" fn Java_org_localsend_localsend_1app_beam_BeamNativeBridge_n
 }
 
 #[no_mangle]
-pub extern "system" fn Java_org_localsend_localsend_1app_beam_BeamNativeBridge_nativeRevokePeer<
+pub extern "system" fn Java_com_adityaverse_beam_beam_BeamNativeBridge_nativeRevokePeer<
     'caller,
 >(
     mut unowned_env: EnvUnowned<'caller>,
@@ -328,7 +328,7 @@ pub extern "system" fn Java_org_localsend_localsend_1app_beam_BeamNativeBridge_n
 }
 
 #[no_mangle]
-pub extern "system" fn Java_org_localsend_localsend_1app_beam_BeamNativeBridge_nativeGetPairedPeersJson<
+pub extern "system" fn Java_com_adityaverse_beam_beam_BeamNativeBridge_nativeGetPairedPeersJson<
     'caller,
 >(
     mut unowned_env: EnvUnowned<'caller>,
@@ -347,7 +347,7 @@ pub extern "system" fn Java_org_localsend_localsend_1app_beam_BeamNativeBridge_n
 }
 
 #[no_mangle]
-pub extern "system" fn Java_org_localsend_localsend_1app_beam_BeamNativeBridge_nativeAnnounceNetworkChange<
+pub extern "system" fn Java_com_adityaverse_beam_beam_BeamNativeBridge_nativeAnnounceNetworkChange<
     'caller,
 >(
     mut unowned_env: EnvUnowned<'caller>,
@@ -365,7 +365,7 @@ pub extern "system" fn Java_org_localsend_localsend_1app_beam_BeamNativeBridge_n
 }
 
 #[no_mangle]
-pub extern "system" fn Java_org_localsend_localsend_1app_beam_BeamNativeBridge_nativeCancelSession<
+pub extern "system" fn Java_com_adityaverse_beam_beam_BeamNativeBridge_nativeCancelSession<
     'caller,
 >(
     mut unowned_env: EnvUnowned<'caller>,
@@ -385,7 +385,7 @@ pub extern "system" fn Java_org_localsend_localsend_1app_beam_BeamNativeBridge_n
 }
 
 #[no_mangle]
-pub extern "system" fn Java_org_localsend_localsend_1app_beam_BeamNativeBridge_nativePairWithTv<
+pub extern "system" fn Java_com_adityaverse_beam_beam_BeamNativeBridge_nativePairWithTv<
     'caller,
 >(
     mut unowned_env: EnvUnowned<'caller>,

@@ -1,4 +1,4 @@
-package org.localsend.localsend_app
+package com.adityaverse.beam
 
 import android.Manifest
 import android.annotation.SuppressLint
@@ -21,11 +21,11 @@ import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
-import org.localsend.localsend_app.beam.BeamBootReceiver
-import org.localsend.localsend_app.beam.BeamNativeBridge
-import org.localsend.localsend_app.beam.BeamShareHandler
-import org.localsend.localsend_app.beam.BeamTvOverlayBubble
-import org.localsend.localsend_app.beam.BeamTvReceiverService
+import com.adityaverse.beam.beam.BeamBootReceiver
+import com.adityaverse.beam.beam.BeamNativeBridge
+import com.adityaverse.beam.beam.BeamShareHandler
+import com.adityaverse.beam.beam.BeamTvOverlayBubble
+import com.adityaverse.beam.beam.BeamTvReceiverService
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -34,8 +34,8 @@ import java.util.TimeZone
 import java.util.concurrent.Executors
 
 
-private const val CHANNEL = "org.localsend.localsend_app/localsend"
-private const val BEAM_CHANNEL = "org.localsend.localsend_app/beam"
+private const val CHANNEL = "com.adityaverse.beam/localsend"
+private const val BEAM_CHANNEL = "com.adityaverse.beam/beam"
 private const val REQUEST_CODE_PICK_DIRECTORY = 1
 private const val REQUEST_CODE_PICK_DIRECTORY_PATH = 2
 private const val REQUEST_CODE_PICK_FILE = 3

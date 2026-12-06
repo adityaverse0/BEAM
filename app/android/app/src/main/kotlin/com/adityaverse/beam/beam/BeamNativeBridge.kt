@@ -1,4 +1,4 @@
-package org.localsend.localsend_app.beam
+package com.adityaverse.beam.beam
 
 /**
  * Callback interface invoked from the Rust `beam_core` JNI runtime for file target

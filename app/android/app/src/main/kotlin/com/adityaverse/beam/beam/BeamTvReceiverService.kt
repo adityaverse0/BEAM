@@ -1,4 +1,4 @@
-package org.localsend.localsend_app.beam
+package com.adityaverse.beam.beam
 
 import android.Manifest
 import android.app.ForegroundServiceStartNotAllowedException
@@ -25,8 +25,8 @@ import android.os.PowerManager
 import android.provider.Settings
 import android.util.Log
 import android.widget.Toast
-import org.localsend.localsend_app.MainActivity
-import org.localsend.localsend_app.R
+import com.adityaverse.beam.MainActivity
+import com.adityaverse.beam.R
 import java.io.File
 import java.util.concurrent.Executors
 
@@ -643,8 +643,8 @@ class BeamTvReceiverService : Service(), BeamReceiverCallback {
         private const val PREF_MIN_FREE_SPACE_BYTES = "min_free_space_bytes"
         private const val PREF_DESTINATION_URI = "destination_uri"
 
-        private const val ACTION_START = "org.localsend.localsend_app.beam.ACTION_START"
-        private const val ACTION_STOP = "org.localsend.localsend_app.beam.ACTION_STOP"
+        private const val ACTION_START = "com.adityaverse.beam.beam.ACTION_START"
+        private const val ACTION_STOP = "com.adityaverse.beam.beam.ACTION_STOP"
         private const val EXTRA_ALIAS = "alias"
         private const val EXTRA_PORT = "port"
         private const val EXTRA_MAX_FILE_SIZE_BYTES = "max_file_size_bytes"
@@ -760,7 +760,7 @@ class BeamTvReceiverService : Service(), BeamReceiverCallback {
                 Notification.Builder(context)
             }
             builder
-                .setSmallIcon(R.mipmap.ic_launcher_quicktile_foreground)
+                .setSmallIcon(R.drawable.ic_beam_mark)
                 .setContentTitle(title)
                 .setContentText(text)
                 .setOngoing(ongoing)

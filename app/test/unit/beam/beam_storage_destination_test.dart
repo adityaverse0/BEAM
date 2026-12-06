@@ -6,7 +6,7 @@ import 'package:localsend_app/beam/beam_tv_setup_page.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  const channel = MethodChannel('org.localsend.localsend_app/beam');
+  const channel = MethodChannel('com.adityaverse.beam/beam');
 
   tearDown(() {
     debugDefaultTargetPlatformOverride = null;

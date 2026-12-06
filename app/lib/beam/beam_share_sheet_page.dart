@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:ui';
 
 import 'package:collection/collection.dart';
 import 'package:flutter/material.dart';
@@ -268,6 +269,25 @@ class _BeamShareSheetPageState extends State<BeamShareSheetPage> with Refena {
     }
   }
 
+  void _minimizeSheet() {
+    _countdownTimer?.cancel();
+    if (Navigator.of(context).canPop()) {
+      Navigator.of(context).pop();
+    } else if (widget.onFinished != null) {
+      widget.onFinished!();
+    } else {
+      unawaited(SystemNavigator.pop());
+    }
+  }
+
+  String _formatSpeed(int bytesPerSec) {
+    if (bytesPerSec >= 100 * 1024) {
+      final mbPerSec = bytesPerSec / (1024 * 1024);
+      return '${mbPerSec.toStringAsFixed(1)} MB/s';
+    }
+    return '${bytesPerSec.asReadableFileSize}/s';
+  }
+
   String _statusFailureText(SendSessionState session) {
     return switch (session.status) {
       SessionStatus.declined => '${_targetTv?.alias ?? 'TV'} declined the transfer.',
@@ -338,161 +358,292 @@ class _BeamShareSheetPageState extends State<BeamShareSheetPage> with Refena {
       );
     }
 
+    final isActiveTransfer = _phase == _SharePhase.sending || _phase == _SharePhase.probing;
+    final glassTheme = BeamTheme.applyBeamTokens(
+      ThemeData(
+        brightness: Brightness.dark,
+        useMaterial3: true,
+        colorScheme: BeamTheme.darkColorScheme(),
+      ),
+    );
+
     return Scaffold(
-      body: SafeArea(
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 480),
-            child: Padding(
-              padding: const EdgeInsets.all(20),
-              child: Container(
-                decoration: BeamTheme.cardDecoration(context),
+      backgroundColor: const Color(0xFF060A10),
+      body: DecoratedBox(
+        decoration: const BoxDecoration(
+          gradient: RadialGradient(
+            center: Alignment(0, -0.35),
+            radius: 1.15,
+            colors: [
+              Color(0x3314B8A6),
+              Color(0xFF060A10),
+            ],
+          ),
+        ),
+        child: SafeArea(
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 480),
+              child: Padding(
                 padding: const EdgeInsets.all(20),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Row(
-                      children: [
-                        Container(
-                          width: 36,
-                          height: 36,
-                          decoration: BoxDecoration(
-                            color: Theme.of(context).colorScheme.primaryContainer,
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          child: Icon(Icons.tv_rounded, size: 20, color: Theme.of(context).colorScheme.onPrimaryContainer),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(BeamTheme.glassRadius),
+                  child: BackdropFilter(
+                    filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+                    child: Theme(
+                      data: glassTheme,
+                      child: Container(
+                        decoration: BeamTheme.glassDecoration(
+                          borderColor: _phase == _SharePhase.failed
+                              ? BeamColors.statusError.withValues(alpha: 0.45)
+                              : _phase == _SharePhase.completed
+                              ? BeamColors.statusOnline.withValues(alpha: 0.5)
+                              : null,
                         ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'Beam to TV',
-                                style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600),
-                              ),
-                              Text(
-                                '${_files.length} item${_files.length == 1 ? '' : 's'} · ${totalBytes.asReadableFileSize}',
-                                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                                  color: Theme.of(context).colorScheme.onSurfaceVariant,
-                                  fontFeatures: BeamTheme.tabularFigures,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        IconButton(
-                          tooltip: 'Close',
-                          onPressed: () {
-                            if (_phase == _SharePhase.sending) {
-                              _cancelTransfer();
-                            }
-                            _closeSheet();
-                          },
-                          icon: const Icon(Icons.close_rounded),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 16),
-                    if (_files.isNotEmpty) ...[
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                        decoration: BoxDecoration(
-                          color: Theme.of(context).colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
-                          borderRadius: BorderRadius.circular(10),
-                        ),
+                        padding: const EdgeInsets.all(20),
                         child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            for (final file in _files.take(3))
-                              Padding(
-                                padding: const EdgeInsets.symmetric(vertical: 2),
-                                child: Row(
+                            Row(
+                              children: [
+                                Container(
+                                  width: 40,
+                                  height: 40,
+                                  decoration: BoxDecoration(
+                                    color: BeamColors.tealAccent.withValues(alpha: 0.16),
+                                    borderRadius: BorderRadius.circular(12),
+                                    border: Border.all(
+                                      color: BeamColors.tealAccent.withValues(alpha: 0.35),
+                                    ),
+                                  ),
+                                  child: const Icon(
+                                    Icons.tv_rounded,
+                                    size: 20,
+                                    color: BeamColors.tealBright,
+                                  ),
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      const Text(
+                                        'Beam to TV',
+                                        style: TextStyle(
+                                          fontSize: 16,
+                                          fontWeight: FontWeight.w600,
+                                          color: Color(0xFFF8FAFC),
+                                        ),
+                                      ),
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        '${_files.length} item${_files.length == 1 ? '' : 's'} · ${totalBytes.asReadableFileSize}',
+                                        style: const TextStyle(
+                                          fontSize: 12,
+                                          color: Color(0xFF94A3B8),
+                                          fontFeatures: BeamTheme.tabularFigures,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                IconButton(
+                                  tooltip: isActiveTransfer ? 'Minimize' : 'Close',
+                                  onPressed: isActiveTransfer ? _minimizeSheet : _closeSheet,
+                                  icon: Icon(
+                                    isActiveTransfer ? Icons.keyboard_arrow_down_rounded : Icons.close_rounded,
+                                    color: const Color(0xFFCBD5E1),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            if (_targetTv != null) ...[
+                              const SizedBox(height: 12),
+                              _buildTargetTvBadge(_targetTv!),
+                            ],
+                            const SizedBox(height: 14),
+                            if (_files.isNotEmpty) ...[
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                                decoration: BoxDecoration(
+                                  color: const Color(0x14FFFFFF),
+                                  borderRadius: BorderRadius.circular(12),
+                                  border: Border.all(color: const Color(0x1AFFFFFF)),
+                                ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    Icon(Icons.insert_drive_file_outlined, size: 15, color: Theme.of(context).colorScheme.onSurfaceVariant),
-                                    const SizedBox(width: 8),
-                                    Expanded(
-                                      child: Text(
-                                        file.name,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: Theme.of(context).textTheme.bodySmall,
+                                    for (final file in _files.take(3))
+                                      Padding(
+                                        padding: const EdgeInsets.symmetric(vertical: 2.5),
+                                        child: Row(
+                                          children: [
+                                            const Icon(
+                                              Icons.insert_drive_file_outlined,
+                                              size: 15,
+                                              color: Color(0xFF94A3B8),
+                                            ),
+                                            const SizedBox(width: 8),
+                                            Expanded(
+                                              child: Text(
+                                                file.name,
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: const TextStyle(
+                                                  fontSize: 13,
+                                                  color: Color(0xFFE2E8F0),
+                                                ),
+                                              ),
+                                            ),
+                                            const SizedBox(width: 8),
+                                            Text(
+                                              file.size.asReadableFileSize,
+                                              style: const TextStyle(
+                                                fontSize: 12,
+                                                color: Color(0xFF94A3B8),
+                                                fontFeatures: BeamTheme.tabularFigures,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
                                       ),
-                                    ),
-                                    const SizedBox(width: 8),
-                                    Text(
-                                      file.size.asReadableFileSize,
-                                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                                        color: Theme.of(context).colorScheme.onSurfaceVariant,
-                                        fontFeatures: BeamTheme.tabularFigures,
+                                    if (_files.length > 3)
+                                      Padding(
+                                        padding: const EdgeInsets.only(top: 4),
+                                        child: Text(
+                                          '+${_files.length - 3} more',
+                                          style: const TextStyle(
+                                            fontSize: 11,
+                                            color: Color(0xFF94A3B8),
+                                          ),
+                                        ),
                                       ),
-                                    ),
                                   ],
                                 ),
                               ),
-                            if (_files.length > 3)
-                              Padding(
-                                padding: const EdgeInsets.only(top: 4),
-                                child: Text(
-                                  '+${_files.length - 3} more',
-                                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                                    color: Theme.of(context).colorScheme.onSurfaceVariant,
-                                  ),
+                              const SizedBox(height: 16),
+                            ],
+                            if (favorites.length > 1 && !isActiveTransfer) ...[
+                              SizedBox(
+                                height: 34,
+                                child: ListView.separated(
+                                  scrollDirection: Axis.horizontal,
+                                  itemCount: favorites.length,
+                                  separatorBuilder: (_, _) => const SizedBox(width: 8),
+                                  itemBuilder: (context, index) {
+                                    final tv = favorites[index];
+                                    return ChoiceChip(
+                                      label: Text(tv.alias),
+                                      selected: tv.id == _targetTv?.id,
+                                      onSelected: (_) => unawaited(_probeAndSend(tv)),
+                                      visualDensity: VisualDensity.compact,
+                                    );
+                                  },
                                 ),
                               ),
+                              const SizedBox(height: 16),
+                            ],
+                            _buildStatusSection(
+                              context,
+                              session,
+                              progress,
+                              transferredBytes,
+                              totalBytes,
+                              speedBytesPerSec,
+                            ),
+                            if (_phase != _SharePhase.emptyPayload && _phase != _SharePhase.noTarget) ...[
+                              const SizedBox(height: 12),
+                              SwitchListTile.adaptive(
+                                contentPadding: EdgeInsets.zero,
+                                dense: true,
+                                title: const Text(
+                                  'Auto-close when done',
+                                  style: TextStyle(fontSize: 13, color: Color(0xFFCBD5E1)),
+                                ),
+                                value: _autoFinish,
+                                onChanged: (value) {
+                                  setState(() => _autoFinish = value);
+                                  if (!value) {
+                                    _countdownTimer?.cancel();
+                                    setState(() => _finishCountdown = 0);
+                                  } else if (_phase == _SharePhase.completed) {
+                                    setState(() => _finishCountdown = 2);
+                                    _startAutoFinishTimer();
+                                  }
+                                },
+                              ),
+                            ],
+                            const SizedBox(height: 12),
+                            _buildActions(context),
                           ],
                         ),
                       ),
-                      const SizedBox(height: 16),
-                    ],
-                    if (favorites.length > 1 && _phase != _SharePhase.sending) ...[
-                      SizedBox(
-                        height: 34,
-                        child: ListView.separated(
-                          scrollDirection: Axis.horizontal,
-                          itemCount: favorites.length,
-                          separatorBuilder: (_, _) => const SizedBox(width: 8),
-                          itemBuilder: (context, index) {
-                            final tv = favorites[index];
-                            return ChoiceChip(
-                              label: Text(tv.alias),
-                              selected: tv.id == _targetTv?.id,
-                              onSelected: (_) => unawaited(_probeAndSend(tv)),
-                              visualDensity: VisualDensity.compact,
-                            );
-                          },
-                        ),
-                      ),
-                      const SizedBox(height: 16),
-                    ],
-                    _buildStatusSection(context, session, progress, transferredBytes, totalBytes, speedBytesPerSec),
-                    if (_phase != _SharePhase.emptyPayload && _phase != _SharePhase.noTarget) ...[
-                      const SizedBox(height: 12),
-                      SwitchListTile.adaptive(
-                        contentPadding: EdgeInsets.zero,
-                        dense: true,
-                        title: const Text('Auto-close when done'),
-                        value: _autoFinish,
-                        onChanged: (value) {
-                          setState(() => _autoFinish = value);
-                          if (!value) {
-                            _countdownTimer?.cancel();
-                            setState(() => _finishCountdown = 0);
-                          } else if (_phase == _SharePhase.completed) {
-                            setState(() => _finishCountdown = 2);
-                            _startAutoFinishTimer();
-                          }
-                        },
-                      ),
-                    ],
-                    const SizedBox(height: 12),
-                    _buildActions(context),
-                  ],
+                    ),
+                  ),
                 ),
               ),
             ),
           ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildTargetTvBadge(FavoriteDevice tv) {
+    final (dotColor, statusLabel) = switch (_phase) {
+      _SharePhase.completed => (BeamColors.statusOnline, 'Delivered'),
+      _SharePhase.failed => (BeamColors.statusError, 'Unreachable'),
+      _SharePhase.cancelled => (const Color(0xFF94A3B8), 'Cancelled'),
+      _SharePhase.probing => (BeamColors.statusStandby, 'Connecting'),
+      _SharePhase.sending => (BeamColors.tealBright, 'Paired TV'),
+      _ => (BeamColors.tealBright, 'Paired TV'),
+    };
+
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        decoration: BoxDecoration(
+          color: BeamColors.tealAccent.withValues(alpha: 0.14),
+          borderRadius: BorderRadius.circular(BeamTheme.pillRadius),
+          border: Border.all(
+            color: BeamColors.tealAccent.withValues(alpha: 0.35),
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 7,
+              height: 7,
+              decoration: BoxDecoration(
+                color: dotColor,
+                shape: BoxShape.circle,
+              ),
+            ),
+            const SizedBox(width: 7),
+            Flexible(
+              child: Text(
+                tv.alias,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: BeamColors.tealSoftContainer,
+                ),
+              ),
+            ),
+            const SizedBox(width: 6),
+            Text(
+              '· $statusLabel',
+              style: const TextStyle(
+                fontSize: 11,
+                color: Color(0xFF94A3B8),
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -510,23 +661,52 @@ class _BeamShareSheetPageState extends State<BeamShareSheetPage> with Refena {
 
     switch (_phase) {
       case _SharePhase.emptyPayload:
-        return const Text('No files or text were attached to this share request.');
+        return const Text(
+          'No files or text were attached to this share request.',
+          style: TextStyle(color: Color(0xFFCBD5E1)),
+        );
 
       case _SharePhase.noTarget:
-        return Text(
+        return const Text(
           'Pair your Android TV first so BEAM knows where to send shared files.',
-          style: Theme.of(context).textTheme.bodyMedium,
+          style: TextStyle(color: Color(0xFFCBD5E1)),
         );
 
       case _SharePhase.probing:
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('Connecting to $tvName...', style: Theme.of(context).textTheme.bodyMedium),
-            const SizedBox(height: 10),
-            const ClipRRect(
-              borderRadius: BorderRadius.all(Radius.circular(4)),
-              child: LinearProgressIndicator(minHeight: 6),
+            Row(
+              children: [
+                const SizedBox(
+                  width: 22,
+                  height: 22,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2.5,
+                    color: BeamColors.tealBright,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'Connecting to $tvName...',
+                    style: const TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w500,
+                      color: Color(0xFFF8FAFC),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            ClipRRect(
+              borderRadius: const BorderRadius.all(Radius.circular(BeamTheme.pillRadius)),
+              child: LinearProgressIndicator(
+                minHeight: 6,
+                backgroundColor: Colors.white.withValues(alpha: 0.14),
+                color: BeamColors.tealAccent,
+              ),
             ),
           ],
         );
@@ -534,41 +714,88 @@ class _BeamShareSheetPageState extends State<BeamShareSheetPage> with Refena {
       case _SharePhase.sending:
         final pct = (progress * 100).round().clamp(0, 100);
         final isWaiting = session == null || session.status == SessionStatus.waiting;
-        final speedText = speedBytesPerSec != null ? ' · ${speedBytesPerSec.asReadableFileSize}/s' : '';
+        final speedText = speedBytesPerSec != null ? _formatSpeed(speedBytesPerSec) : null;
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
               children: [
+                SizedBox(
+                  width: 42,
+                  height: 42,
+                  child: Stack(
+                    alignment: Alignment.center,
+                    children: [
+                      CircularProgressIndicator(
+                        value: isWaiting && progress == 0 ? null : progress,
+                        strokeWidth: 3.5,
+                        backgroundColor: Colors.white.withValues(alpha: 0.14),
+                        color: BeamColors.tealBright,
+                      ),
+                      Text(
+                        '$pct%',
+                        style: const TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: BeamColors.tealSoftContainer,
+                          fontFeatures: BeamTheme.tabularFigures,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 12),
                 Expanded(
-                  child: Text(
-                    isWaiting ? 'Preparing $tvName...' : 'Beaming to $tvName',
-                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w500),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        isWaiting ? 'Preparing $tvName...' : 'Beaming to $tvName',
+                        style: const TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          color: Color(0xFFF8FAFC),
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        '${transferredBytes.asReadableFileSize} / ${totalBytes.asReadableFileSize}',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: Color(0xFF94A3B8),
+                          fontFeatures: BeamTheme.tabularFigures,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-                Text(
-                  '$pct%$speedText',
-                  style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                    color: BeamColors.tealPrimary,
-                    fontFeatures: BeamTheme.tabularFigures,
+                if (speedText != null)
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: BeamColors.tealAccent.withValues(alpha: 0.16),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      speedText,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: BeamColors.tealBright,
+                        fontFeatures: BeamTheme.tabularFigures,
+                      ),
+                    ),
                   ),
-                ),
               ],
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: 12),
             ClipRRect(
-              borderRadius: const BorderRadius.all(Radius.circular(4)),
+              borderRadius: const BorderRadius.all(Radius.circular(BeamTheme.pillRadius)),
               child: LinearProgressIndicator(
                 minHeight: 6,
+                backgroundColor: Colors.white.withValues(alpha: 0.14),
+                color: BeamColors.tealBright,
                 value: isWaiting && progress == 0 ? null : progress,
-              ),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              '${transferredBytes.asReadableFileSize} / ${totalBytes.asReadableFileSize}',
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
-                fontFeatures: BeamTheme.tabularFigures,
               ),
             ),
           ],
@@ -580,19 +807,31 @@ class _BeamShareSheetPageState extends State<BeamShareSheetPage> with Refena {
           children: [
             Row(
               children: [
-                const Icon(Icons.check_circle_rounded, color: BeamColors.statusOnline, size: 20),
+                const Icon(Icons.check_circle_rounded, color: BeamColors.statusOnline, size: 22),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
                     _finishCountdown > 0 ? 'Sent to $tvName · Closing in ${_finishCountdown}s' : 'Sent to $tvName',
-                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
+                    style: const TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                      color: Color(0xFFF8FAFC),
+                    ),
+                  ),
+                ),
+                Text(
+                  totalBytes.asReadableFileSize,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: BeamColors.tealSoftContainer,
+                    fontFeatures: BeamTheme.tabularFigures,
                   ),
                 ),
               ],
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: 10),
             const ClipRRect(
-              borderRadius: BorderRadius.all(Radius.circular(4)),
+              borderRadius: BorderRadius.all(Radius.circular(BeamTheme.pillRadius)),
               child: LinearProgressIndicator(
                 minHeight: 6,
                 value: 1,
@@ -603,25 +842,39 @@ class _BeamShareSheetPageState extends State<BeamShareSheetPage> with Refena {
         );
 
       case _SharePhase.failed:
-        return Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Icon(Icons.error_outline_rounded, color: BeamColors.statusError, size: 20),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                _errorMessage ?? 'Transfer failed.',
-                style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: BeamColors.statusError),
-              ),
+        return Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: BeamColors.statusError.withValues(alpha: 0.12),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: BeamColors.statusError.withValues(alpha: 0.35),
             ),
-          ],
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Icon(Icons.error_outline_rounded, color: BeamColors.statusError, size: 20),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  _errorMessage ?? 'Transfer failed.',
+                  style: const TextStyle(
+                    fontSize: 13,
+                    color: Color(0xFFFECACA),
+                  ),
+                ),
+              ),
+            ],
+          ),
         );
 
       case _SharePhase.cancelled:
-        return Text(
+        return const Text(
           'Transfer cancelled.',
-          style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-            color: Theme.of(context).colorScheme.onSurfaceVariant,
+          style: TextStyle(
+            fontSize: 14,
+            color: Color(0xFF94A3B8),
           ),
         );
     }
@@ -662,9 +915,24 @@ class _BeamShareSheetPageState extends State<BeamShareSheetPage> with Refena {
 
       case _SharePhase.probing:
       case _SharePhase.sending:
-        return OutlinedButton(
-          onPressed: _cancelTransfer,
-          child: const Text('Cancel'),
+        return Row(
+          children: [
+            Expanded(
+              child: OutlinedButton.icon(
+                onPressed: _cancelTransfer,
+                icon: const Icon(Icons.close_rounded, size: 18),
+                label: const Text('Cancel'),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: FilledButton.icon(
+                onPressed: _minimizeSheet,
+                icon: const Icon(Icons.keyboard_arrow_down_rounded, size: 18),
+                label: const Text('Minimize'),
+              ),
+            ),
+          ],
         );
 
       case _SharePhase.failed:
