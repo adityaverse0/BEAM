@@ -65,8 +65,9 @@ class LocalSendApp extends StatelessWidget {
             switch (state) {
               case AppLifecycleState.resumed:
                 ref.redux(localIpProvider).dispatch(InitLocalIpAction());
-                if (checkPlatform([TargetPlatform.iOS, TargetPlatform.android])) {
+                if (checkPlatform([TargetPlatform.iOS]) || (checkPlatform([TargetPlatform.android]) && !isTv)) {
                   // The OS may have invalidated the sockets of the suspended app without any error ever reaching the accept loop.
+                  // On Android TV, BeamTvReceiverService owns the native receiver lifecycle.
                   // ignore: discarded_futures
                   ref.notifier(serverProvider).ensureRunning();
                 }

@@ -144,6 +144,7 @@ class BeamShareHandler {
                     .setIcon(IconCompat.createWithResource(context, R.mipmap.ic_launcher))
                     .setPerson(person)
                     .setCategories(setOf(SHARE_TARGET_CATEGORY))
+                    .setRank(shortcuts.size)
                     .setLongLived(true)
                     .setIntent(launchIntent)
                     .build()

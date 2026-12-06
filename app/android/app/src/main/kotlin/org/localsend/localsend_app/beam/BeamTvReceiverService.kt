@@ -73,6 +73,29 @@ class BeamTvReceiverService : Service(), BeamReceiverCallback {
 
     private val lockGuard = Any()
     private val activeFileKeys = mutableSetOf<String>()
+    private var lastTransferActivityMs: Long = 0L
+    private val lockWatchdogRunnable = Runnable {
+        synchronized(lockGuard) {
+            if (activeFileKeys.isNotEmpty() && System.currentTimeMillis() - lastTransferActivityMs >= TRANSFER_WAKELOCK_TIMEOUT_MS) {
+                Log.w(TAG, "Transfer lock watchdog expired after ${TRANSFER_WAKELOCK_TIMEOUT_MS}ms; releasing stale locks")
+                activeFileKeys.clear()
+                releaseLocksLocked()
+            }
+        }
+    }
+    private val networkChangeRunnable = Runnable {
+        val handle = nativeHandle
+        if (handle == 0L || jniExecutor.isShutdown) {
+            return@Runnable
+        }
+        jniExecutor.execute {
+            val current = nativeHandle
+            if (current != 0L) {
+                runCatching { BeamNativeBridge.nativeAnnounceNetworkChange(current) }
+                    .onFailure { Log.w(TAG, "nativeAnnounceNetworkChange failed", it) }
+            }
+        }
+    }
 
     private lateinit var notificationManager: NotificationManager
     private lateinit var storageResolver: BeamStorageResolver
@@ -325,6 +348,7 @@ class BeamTvReceiverService : Service(), BeamReceiverCallback {
                 force = true,
             )
         } else {
+            refreshTransferLockWatchdog()
             val pct = if (totalBytes > 0L) ((bytesTransferred * 100L) / totalBytes).coerceIn(0L, 100L) else 0L
             updateServiceNotification(
                 title = "Receiving from $senderAlias",
@@ -359,6 +383,8 @@ class BeamTvReceiverService : Service(), BeamReceiverCallback {
         synchronized(lockGuard) {
             val wasEmpty = activeFileKeys.isEmpty()
             activeFileKeys.add(key)
+            lastTransferActivityMs = System.currentTimeMillis()
+            rescheduleLockWatchdogLocked()
             if (wasEmpty) {
                 runCatching {
                     if (wakeLock?.isHeld == false) {
@@ -370,6 +396,20 @@ class BeamTvReceiverService : Service(), BeamReceiverCallback {
                 }.onFailure { Log.w(TAG, "Failed acquiring transfer locks", it) }
             }
         }
+    }
+
+    private fun refreshTransferLockWatchdog() {
+        synchronized(lockGuard) {
+            if (activeFileKeys.isNotEmpty()) {
+                lastTransferActivityMs = System.currentTimeMillis()
+                rescheduleLockWatchdogLocked()
+            }
+        }
+    }
+
+    private fun rescheduleLockWatchdogLocked() {
+        mainHandler.removeCallbacks(lockWatchdogRunnable)
+        mainHandler.postDelayed(lockWatchdogRunnable, TRANSFER_WAKELOCK_TIMEOUT_MS)
     }
 
     private fun releaseTransferLock(key: String) {
@@ -399,6 +439,7 @@ class BeamTvReceiverService : Service(), BeamReceiverCallback {
     }
 
     private fun releaseLocksLocked() {
+        mainHandler.removeCallbacks(lockWatchdogRunnable)
         runCatching {
             if (wakeLock?.isHeld == true) {
                 wakeLock?.release()
@@ -436,6 +477,7 @@ class BeamTvReceiverService : Service(), BeamReceiverCallback {
     }
 
     private fun unregisterNetworkCallback() {
+        mainHandler.removeCallbacks(networkChangeRunnable)
         val cm = connectivityManager
         val callback = networkCallback
         if (cm != null && callback != null) {
@@ -445,17 +487,11 @@ class BeamTvReceiverService : Service(), BeamReceiverCallback {
     }
 
     private fun notifyNetworkChange() {
-        val handle = nativeHandle
-        if (handle == 0L || jniExecutor.isShutdown) {
+        if (nativeHandle == 0L || jniExecutor.isShutdown) {
             return
         }
-        jniExecutor.execute {
-            val current = nativeHandle
-            if (current != 0L) {
-                runCatching { BeamNativeBridge.nativeAnnounceNetworkChange(current) }
-                    .onFailure { Log.w(TAG, "nativeAnnounceNetworkChange failed", it) }
-            }
-        }
+        mainHandler.removeCallbacks(networkChangeRunnable)
+        mainHandler.postDelayed(networkChangeRunnable, NETWORK_CHANGE_DEBOUNCE_MS)
     }
 
     // --- Binder API ---
@@ -623,6 +659,7 @@ class BeamTvReceiverService : Service(), BeamReceiverCallback {
         private const val DEFAULT_PORT = 53317
         private const val DEFAULT_MAX_FILE_SIZE_BYTES = 4L * 1024L * 1024L * 1024L
         private const val TRANSFER_WAKELOCK_TIMEOUT_MS = 30L * 60L * 1000L
+        private const val NETWORK_CHANGE_DEBOUNCE_MS = 500L
         private const val NOTIFICATION_THROTTLE_MS = 500L
         private const val TOAST_THROTTLE_MS = 1500L
 

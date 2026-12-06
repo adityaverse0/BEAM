@@ -234,9 +234,21 @@ Future<void> postInit(BuildContext context, Ref ref, bool appStart) async {
     }
   }
 
+  bool hasInitialShare = false;
+  BeamSharePayload? initialBeamPayload;
+  if (appStart && checkPlatform([TargetPlatform.android])) {
+    initialBeamPayload = await BeamShareBridge.instance.getInitialSharePayload();
+    if (initialBeamPayload != null && !initialBeamPayload.isEmpty) {
+      hasInitialShare = true;
+      // Launch the minimal BEAM Share Sheet immediately before heavier services.
+      // ignore: unawaited_futures
+      ref.global.dispatchAsync(_HandleBeamShareIntentAction(payload: initialBeamPayload));
+    }
+  }
+
   final isAndroidTv = checkPlatform([TargetPlatform.android]) && ref.read(tvProvider);
   var tvServiceStarted = false;
-  if (isAndroidTv) {
+  if (isAndroidTv && !hasInitialShare) {
     // Headless Kotlin BeamTvReceiverService owns the port/receiver on Android TV
     // so transfers keep running with zero FlutterEngine overhead in background.
     const tvBridge = BeamTvChannelBridge();
@@ -248,7 +260,7 @@ Future<void> postInit(BuildContext context, Ref ref, bool appStart) async {
     );
   }
 
-  if (!tvServiceStarted) {
+  if (!tvServiceStarted && !hasInitialShare) {
     try {
       await ref.notifier(serverProvider).startServerFromSettings();
     } catch (e) {
@@ -265,11 +277,11 @@ Future<void> postInit(BuildContext context, Ref ref, bool appStart) async {
   }
 
   // ignore: dead_code
-  if (webRTCEnabled) {
+  if (webRTCEnabled && !hasInitialShare && !isAndroidTv) {
     ref.redux(signalingProvider).dispatch(SetupSignalingConnection());
   }
 
-  if (appStart) {
+  if (appStart && !hasInitialShare) {
     if (defaultTargetPlatform == TargetPlatform.macOS) {
       // handle dropped files
       pendingFilesStream.listen((files) async {
@@ -299,19 +311,8 @@ Future<void> postInit(BuildContext context, Ref ref, bool appStart) async {
     }
   }
 
-  bool hasInitialShare = false;
-
   if (checkPlatform([TargetPlatform.android])) {
     unawaited(BeamShareBridge.instance.syncDirectShareShortcuts(ref.read(favoritesProvider)));
-
-    if (appStart) {
-      final initialBeamPayload = await BeamShareBridge.instance.getInitialSharePayload();
-      if (initialBeamPayload != null && !initialBeamPayload.isEmpty) {
-        hasInitialShare = true;
-        // ignore: unawaited_futures
-        ref.global.dispatchAsync(_HandleBeamShareIntentAction(payload: initialBeamPayload));
-      }
-    }
 
     await BeamShareBridge.instance.sharePayloadReady(
       onPayload: (payload) async {
@@ -350,35 +351,37 @@ Future<void> postInit(BuildContext context, Ref ref, bool appStart) async {
     ref.global.dispatchAsync(ClearCacheAction()); // ignore: unawaited_futures
   }
 
-  final version = (await ref.future(versionProvider)).version;
-  if (!ref.read(persistenceProvider).isFirstAppStart) {
-    final lastVersion = ref.read(persistenceProvider).getWhatsNew();
-    WhatsNewPage? whatsNew = WhatsNewPage.fromLastVersion(lastVersion: lastVersion);
-    if (whatsNew != null) {
-      // ignore: unawaited_futures
-      ref.global.dispatchAsync(NavigateAction.push(whatsNew));
-    } else if (lastVersion != null && isNewerVersion(version, lastVersion)) {
-      final releases = parseChangelog(await rootBundle.loadString(Assets.changelog));
-      final release = releases.where((release) => release.version == version).firstOrNull;
-      if (release != null && context.mounted) {
+  if (!hasInitialShare && !isAndroidTv) {
+    final version = (await ref.future(versionProvider)).version;
+    if (!ref.read(persistenceProvider).isFirstAppStart) {
+      final lastVersion = ref.read(persistenceProvider).getWhatsNew();
+      WhatsNewPage? whatsNew = WhatsNewPage.fromLastVersion(lastVersion: lastVersion);
+      if (whatsNew != null) {
         // ignore: unawaited_futures
-        WhatsNewDialog.open(context, release).then((showChangelog) async {
-          if (showChangelog) {
-            await ref.global.dispatchAsync(NavigateAction.push(const ChangelogPage()));
-          }
-        });
+        ref.global.dispatchAsync(NavigateAction.push(whatsNew));
+      } else if (lastVersion != null && isNewerVersion(version, lastVersion)) {
+        final releases = parseChangelog(await rootBundle.loadString(Assets.changelog));
+        final release = releases.where((release) => release.version == version).firstOrNull;
+        if (release != null && context.mounted) {
+          // ignore: unawaited_futures
+          WhatsNewDialog.open(context, release).then((showChangelog) async {
+            if (showChangelog) {
+              await ref.global.dispatchAsync(NavigateAction.push(const ChangelogPage()));
+            }
+          });
+        }
       }
     }
-  }
 
-  await ref.read(persistenceProvider).setWhatsNew(version);
+    await ref.read(persistenceProvider).setWhatsNew(version);
 
-  // [FOSS_REMOVE_START]
-  if (checkPlatformSupportPayment()) {
-    // ignore: unawaited_futures
-    ref.redux(purchaseProvider).dispatchAsync(InitPurchaseStream());
+    // [FOSS_REMOVE_START]
+    if (checkPlatformSupportPayment()) {
+      // ignore: unawaited_futures
+      ref.redux(purchaseProvider).dispatchAsync(InitPurchaseStream());
+    }
+    // [FOSS_REMOVE_END]
   }
-  // [FOSS_REMOVE_END]
 }
 
 class _HandleBeamShareIntentAction extends AsyncGlobalAction {
@@ -392,6 +395,7 @@ class _HandleBeamShareIntentAction extends AsyncGlobalAction {
   Future<void> reduce() async {
     final favorites = ref.read(favoritesProvider);
     final matchedTarget = payload.matchTargetDevice(favorites);
+    ref.global.dispatch(NavigateAction.popUntilRoot());
     await ref.global.dispatchAsync(
       NavigateAction.push(
         BeamShareSheetPage(
